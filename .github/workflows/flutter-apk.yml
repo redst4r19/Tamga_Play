@@ -42,16 +42,15 @@ jobs:
 
           echo "Android network permissions configured"
           
-      - name: Install dependencies
-        run: flutter pub get
+      - name: Generate Android platform
+        run: flutter create --platforms=android .
 
-      - name: Build APK
-        run: flutter build apk --release
+      - name: Remove generated Flutter example test
+        shell: bash
+        run: |
+          if [ -f test/widget_test.dart ]; then
+            echo "Removing generated Flutter example test"
+            rm test/widget_test.dart
+          fi
 
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: IPTV-Android-APK
-          path: build/app/outputs/flutter-apk/app-release.apk
-          if-no-files-found: error
-          retention-days: 30
+      - name: Configure Android network
