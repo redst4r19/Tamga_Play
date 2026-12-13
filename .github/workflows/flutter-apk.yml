@@ -88,7 +88,16 @@ jobs:
         run: flutter analyze --no-fatal-infos
 
       - name: Run Flutter tests
-        run: flutter test
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [ -d test ] && find test -type f -name '*_test.dart' | grep -q .; then
+            echo "Flutter tests found. Running tests..."
+            flutter test
+          else
+            echo "No Flutter test files found. Skipping test execution."
+          fi
 
       - name: Build release APK
         run: flutter build apk --release
