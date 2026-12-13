@@ -1,8 +1,10 @@
 name: Tamga Play V1.3 APK diagnostics
+
 on:
   workflow_dispatch:
   push:
     branches:
+      - main
       - tamga-play-v1.3
 jobs:
   inspect:
