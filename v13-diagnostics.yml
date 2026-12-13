@@ -1,4 +1,4 @@
-name: Tamga Play V1.3 APK diagnostics
+name: Tamga Play V1.3 Diagnostic Build
 on:
   workflow_dispatch:
   push:
