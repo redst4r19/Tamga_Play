@@ -18,6 +18,12 @@ class HomePage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (server.id > 0) {
+      final settings = ref.read(settingsProvider);
+      if (settings.read('last_server_id') != '${server.id}') {
+        settings.write('last_server_id', '${server.id}');
+      }
+    }
     void go(Widget page) =>
         Navigator.push(context, MaterialPageRoute<void>(builder: (_) => page));
 
@@ -32,7 +38,7 @@ class HomePage extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(server.name),
+        title: Text('Tamga Play • ${server.name}'),
         actions: [
           IconButton(
             tooltip: 'Ara',

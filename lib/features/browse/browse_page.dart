@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/models.dart';
 import '../../core/providers.dart';
 import '../../core/settings.dart';
+import '../../core/util/series.dart';
 import '../../data/content_repository.dart';
 import '../../data/paged_source.dart';
 import '../categories/category_manager_page.dart';
@@ -39,6 +40,8 @@ class BrowsePage extends ConsumerStatefulWidget {
 class _State extends ConsumerState<BrowsePage> {
   late final ContentRepo repo = ref.read(repoProvider);
   late final PinService pin = ref.read(pinProvider);
+  late final SettingsStore prefs = ref.read(settingsProvider);
+  String get _lastCategoryKey => 'last_category_${server.id}_${section.name}';
   late List<RailEntry> rail;
   int sel = 0;
   late PagedSource src;
@@ -61,6 +64,8 @@ class _State extends ConsumerState<BrowsePage> {
     final out = <RailEntry>[
       RailEntry('Favoriler', Icons.star_outline, ListSpec(sv, section, ListKind.favorites)),
       RailEntry('Son izlenenler', Icons.history, ListSpec(sv, section, ListKind.history)),
+      if (section == Section.movie || section == Section.series)
+        RailEntry('İzlemeye devam et', Icons.play_circle_outline, ListSpec(sv, section, ListKind.continueWatching)),
       if (section == Section.movie || section == Section.series) ...[
         RailEntry('Trendler', Icons.local_fire_department_outlined, ListSpec(sv, section, ListKind.trends)),
         RailEntry('Son eklenenler', Icons.new_releases_outlined, ListSpec(sv, section, ListKind.recent)),
@@ -68,6 +73,15 @@ class _State extends ConsumerState<BrowsePage> {
     ];
     for (final c in repo.categories(sv, section)) {
       out.add(RailEntry(c.name, null, ListSpec(sv, section, ListKind.category, c.id), cat: c));
+      if (section == Section.movie || section == Section.series) {
+        final n = c.name.toLowerCase();
+        if (['netflix','hbo','blue','max','disney','prime','amazon','apple','exxen','gain','blutv'].any(n.contains)) {
+          out.add(RailEntry('  ${c.name} • Son eklenenler', Icons.new_releases_outlined,
+            ListSpec(sv, section, ListKind.platformRecent, c.id), cat: c));
+          out.add(RailEntry('  ${c.name} • Trendler', Icons.local_fire_department_outlined,
+            ListSpec(sv, section, ListKind.platformTrends, c.id), cat: c));
+        }
+      }
     }
     return out;
   }
@@ -78,6 +92,9 @@ class _State extends ConsumerState<BrowsePage> {
       // İlk açılışta kilitsiz ilk gerçek kategoriyi seç (TR kategorileri en başta gelir).
       final i = rail.indexWhere((e) => e.cat != null && !e.cat!.locked);
       sel = i < 0 ? 0 : i;
+      final last = prefs.read(_lastCategoryKey);
+      final remembered = rail.indexWhere((e) => e.cat?.extId == last && !(e.cat?.locked ?? false));
+      if (remembered >= 0) sel = remembered;
     } else {
       sel = math.min(sel, rail.length - 1);
     }
@@ -94,6 +111,7 @@ class _State extends ConsumerState<BrowsePage> {
     if (!mounted) return;
     setState(() {
       sel = i;
+      if (c != null) prefs.write(_lastCategoryKey, c.extId);
       src = PagedSource(repo, rail[i].spec);
       picked.clear();
     });
@@ -213,7 +231,7 @@ class _State extends ConsumerState<BrowsePage> {
     return ListTile(
       selected: on,
       leading: SizedBox(width: 44, height: 44, child: PosterImage(it.logo, size: 44, fit: BoxFit.contain)),
-      title: Text(it.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+      title: Text(section == Section.series ? (parseSeriesIdentity(it.name)?.title ?? it.name) : it.name, maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: section == Section.live ? NowNextBar(repo: repo, item: it) : null,
       trailing: IconButton(
         tooltip: 'Favori',
@@ -257,7 +275,7 @@ class _State extends ConsumerState<BrowsePage> {
           ),
           Padding(
             padding: const EdgeInsets.all(4),
-            child: Text(it.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
+            child: Text(section == Section.series ? (parseSeriesIdentity(it.name)?.title ?? it.name) : it.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
           ),
         ]),
       ),

@@ -110,6 +110,16 @@ class ContentRepo {
   void setLocked(Category c, bool locked) =>
       _pref([c], 'locked', (_, __) => locked ? 1 : 0);
 
+  int episodeSeason(int id) => (db.select('SELECT season_no FROM items WHERE id=?', [id]).first['season_no'] as int?) ?? 1;
+  int episodeNumber(int id) => (db.select('SELECT episode_no FROM items WHERE id=?', [id]).first['episode_no'] as int?) ?? 1;
+
+  List<MediaItem> seriesEpisodes(MediaItem item) {
+    final info = db.select('SELECT series_key FROM items WHERE id=?', [item.id]);
+    if (info.isEmpty || info.first['series_key'] == null) return [item];
+    return db.select("SELECT * FROM items WHERE server_id=? AND section='series' AND category_id=? AND series_key=? ORDER BY season_no,episode_no,id",
+      [item.serverId,item.categoryId,info.first['series_key']]).map(MediaItem.fromRow).toList();
+  }
+
   // ───────────────────────── İçerik listeleri ─────────────────────────
 
   ({String from, String order, List<Object?> args, int cap}) _parts(ListSpec s) {
@@ -137,6 +147,22 @@ class ContentRepo {
           args: base,
           cap: 60,
         );
+      case ListKind.platformRecent:
+        return (from: 'FROM items i WHERE i.category_id=?', order: 'i.added_ts DESC, i.id DESC', args: [s.categoryId], cap: 200);
+      case ListKind.platformTrends:
+        return (from: 'FROM items i WHERE i.category_id=?', order: 'i.play_count DESC, i.rating DESC, i.id DESC', args: [s.categoryId], cap: 200);
+      case ListKind.continueWatching:
+        return (
+          from: 'FROM items i JOIN v_categories c ON c.id=i.category_id AND c.hidden=0 '
+              'WHERE i.server_id=? AND i.section=? AND EXISTS ('
+              'SELECT 1 FROM progress p WHERE '
+              "(p.key = (CAST(i.server_id AS TEXT) || '|' || i.section || '|' || i.ext_id) OR (i.section='series' AND substr(p.key,1,length(CAST(i.server_id AS TEXT) || '|' || i.section || '|' || i.ext_id || '|')) = (CAST(i.server_id AS TEXT) || '|' || i.section || '|' || i.ext_id || '|'))) "
+              'AND p.position_ms>30000 AND p.duration_ms>0 '
+              'AND p.position_ms < p.duration_ms*0.95)',
+          order: 'i.id DESC',
+          args: base,
+          cap: 200,
+        );
       case ListKind.favorites:
         return (
           from: 'FROM favorites f JOIN items i ON i.server_id=f.server_id AND i.section=f.section '
@@ -156,10 +182,18 @@ class ContentRepo {
     }
   }
 
+  String _groupedFrom(ListSpec s, String from) {
+    if (s.section != Section.series) return from;
+    // Representative is the earliest row of a series within a category.
+    // No grouping for Xtream series cards or unrecognized episode names.
+    final predicate = "(i.series_key IS NULL OR i.id=(SELECT MIN(j.id) FROM items j WHERE j.server_id=i.server_id AND j.section='series' AND j.category_id=i.category_id AND j.series_key=i.series_key))";
+    return '$from AND $predicate';
+  }
+
   int count(ListSpec s) {
     final p = _parts(s);
     return db
-        .select('SELECT COUNT(*) FROM (SELECT 1 ${p.from} LIMIT ${p.cap})', p.args)
+        .select('SELECT COUNT(*) FROM (SELECT 1 ${_groupedFrom(s, p.from)} LIMIT ${p.cap})', p.args)
         .first
         .columnAt(0) as int;
   }
@@ -169,7 +203,7 @@ class ContentRepo {
     final lim = math.min(limit, p.cap - offset);
     if (lim <= 0) return const [];
     return db
-        .select('SELECT i.* ${p.from} ORDER BY ${p.order} LIMIT ? OFFSET ?',
+        .select('SELECT i.* ${_groupedFrom(s, p.from)} ORDER BY ${p.order} LIMIT ? OFFSET ?',
             [...p.args, lim, offset])
         .map(MediaItem.fromRow)
         .toList();

@@ -1,6 +1,7 @@
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqlite3/sqlite3.dart';
+import '../util/series.dart';
 
 /// Yerel önbellek + kullanıcı verisi (tek SQLite dosyası).
 ///
@@ -36,6 +37,21 @@ class AppDb {
       db.execute('PRAGMA user_version=1');
       db.execute('COMMIT');
     }
+    if (v < 2) {
+      db.execute('ALTER TABLE items ADD COLUMN series_key TEXT');
+      db.execute('ALTER TABLE items ADD COLUMN season_no INTEGER');
+      db.execute('ALTER TABLE items ADD COLUMN episode_no INTEGER');
+      db.execute('CREATE INDEX ix_series_group ON items(server_id,section,category_id,series_key)');
+      db.execute('PRAGMA user_version=2');
+    }
+    final rows = db.select("SELECT id,name FROM items WHERE section='series' AND series_key IS NULL AND stream_url IS NOT NULL");
+    final stmt = db.prepare('UPDATE items SET series_key=?,season_no=?,episode_no=? WHERE id=?');
+    try {
+      for (final row in rows) {
+        final info = parseSeriesIdentity(row['name'] as String);
+        if (info != null) stmt.execute([info.key, info.season, info.episode, row['id']]);
+      }
+    } finally { stmt.dispose(); }
   }
 }
 

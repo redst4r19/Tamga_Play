@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/models.dart';
+import '../../core/tamga_themes.dart';
 import '../../core/providers.dart';
 import '../common/pin_dialog.dart';
 import '../common/widgets.dart';
@@ -57,6 +58,41 @@ class _State extends ConsumerState<SettingsPage> {
     return Scaffold(
       appBar: AppBar(title: const Text('Ayarlar')),
       body: ListView(children: [
+          const ListTile(title: Text('Görünüm')),
+          ListTile(
+            leading: const Icon(Icons.palette_outlined),
+            title: const Text('Tema seçimi'),
+            subtitle: Text(tamgaPalettes[tamgaThemeIndex.value].name),
+            onTap: () async {
+              await showDialog<void>(context: context, builder: (dialogContext) =>
+                AlertDialog(
+                  title: const Text('Tamga Play renk paletleri'),
+                  content: SizedBox(width: 430, height: 440, child: ListView.builder(
+                    itemCount: tamgaPalettes.length,
+                    itemBuilder: (context, i) {
+                      final palette = tamgaPalettes[i];
+                      return ListTile(
+                        autofocus: i == tamgaThemeIndex.value,
+                        leading: CircleAvatar(backgroundColor: palette.background,
+                          child: Icon(Icons.circle, color: palette.accent)),
+                        title: Text(palette.name),
+                        trailing: i == tamgaThemeIndex.value ? const Icon(Icons.check) : null,
+                        onTap: () {
+                          s.write('theme_index', '$i');
+                          tamgaThemeIndex.value = i;
+                          Navigator.pop(dialogContext);
+                        },
+                      );
+                    },
+                  )),
+                  actions: [TextButton(onPressed: () => Navigator.pop(dialogContext),
+                    child: const Text('Kapat'))],
+                ),
+              );
+              if (mounted) setState(() {});
+            },
+          ),
+          const Divider(),
         const ListTile(title: Text('Oynatma')),
         ListTile(
           title: const Text('Görüntü iyileştirme'),

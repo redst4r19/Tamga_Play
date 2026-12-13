@@ -110,6 +110,57 @@ class _State extends ConsumerState<ServerFormPage> {
     }
   }
 
+  Future<void> _editOnTv(TextEditingController target, String label,
+      {bool secret = false}) async {
+    final draft = TextEditingController(text: target.text);
+    final value = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(label),
+        content: TextField(
+          controller: draft,
+          autofocus: true,
+          obscureText: secret,
+          textInputAction: TextInputAction.done,
+          onSubmitted: (text) => Navigator.pop(dialogContext, text),
+          decoration: InputDecoration(labelText: label),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Vazgeç')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, draft.text),
+              child: const Text('Tamam')),
+        ],
+      ),
+    );
+    if (value != null && mounted) setState(() => target.text = value);
+    draft.dispose();
+  }
+
+  Widget _entry(TextEditingController controller, String label,
+      {bool secret = false, TextInputType? keyboardType}) {
+    // Directional navigation is used by Android TV D-pad remotes.
+    // Do not focus an editable TextField until OK is explicitly pressed.
+    final tv = MediaQuery.navigationModeOf(context) == NavigationMode.directional;
+    if (!tv) {
+      return TextField(controller: controller, obscureText: secret,
+        keyboardType: keyboardType, textInputAction: TextInputAction.next,
+        decoration: InputDecoration(labelText: label));
+    }
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: ListTile(
+        autofocus: false,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8),
+          side: BorderSide(color: Theme.of(context).colorScheme.outline)),
+        title: Text(label),
+        subtitle: Text(secret ? (controller.text.isEmpty ? 'Girmek için OK' : '••••••••')
+          : (controller.text.isEmpty ? 'Girmek için OK' : controller.text)),
+        trailing: const Icon(Icons.edit_outlined),
+        onTap: () => _editOnTv(controller, label, secret: secret),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final editing = widget.server != null;
@@ -128,17 +179,12 @@ class _State extends ConsumerState<ServerFormPage> {
           onSelectionChanged: (s) => setState(() => type = s.first),
         ),
         const SizedBox(height: 16),
-        TextField(controller: name, decoration: const InputDecoration(labelText: 'Ad')),
+        _entry(name, 'Ad'),
         if (type != SourceType.m3uFile)
-          TextField(
-            controller: url,
-            keyboardType: TextInputType.url,
-            decoration: InputDecoration(
-                labelText: type == SourceType.xtream ? 'Sunucu adresi (http://host:port)' : 'M3U adresi'),
-          ),
+          _entry(url, type == SourceType.xtream ? 'Sunucu adresi (http://host:port)' : 'M3U adresi', keyboardType: TextInputType.url),
         if (type == SourceType.xtream) ...[
-          TextField(controller: user, decoration: const InputDecoration(labelText: 'Kullanıcı adı')),
-          TextField(controller: pass, obscureText: true, decoration: const InputDecoration(labelText: 'Şifre')),
+          _entry(user, 'Kullanıcı adı'),
+          _entry(pass, 'Şifre', secret: true),
         ],
         if (type == SourceType.m3uFile)
           ListTile(

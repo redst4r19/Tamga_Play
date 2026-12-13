@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/models.dart';
 import '../../core/providers.dart';
 import '../../core/util/text.dart';
+import '../../core/util/series.dart';
 import '../../data/api/xtream_client.dart';
 import '../common/widgets.dart';
 import '../player/launch.dart';
@@ -40,7 +41,21 @@ class _State extends ConsumerState<DetailPage> {
 
   Future<void> _load() async {
     if (!_xtream) {
-      setState(() => loading = false);
+      if (_isSeries) {
+        final siblings = repo.seriesEpisodes(item);
+        if (siblings.length > 1) {
+          episodes = [for (final e in siblings) Episode(
+            extId: e.extId,
+            season: repo.episodeSeason(e.id),
+            number: repo.episodeNumber(e.id),
+            title: 'Bölüm ${repo.episodeNumber(e.id)}',
+            ext: e.ext ?? 'mp4',
+          )];
+          season = episodes.first.season;
+          entries = [for (final e in siblings) PlayEntry.fromItem(widget.server, e)];
+        }
+      }
+      if (mounted) setState(() => loading = false);
       return;
     }
     try {
@@ -106,7 +121,7 @@ class _State extends ConsumerState<DetailPage> {
           pinned: true,
           expandedHeight: 220,
           flexibleSpace: FlexibleSpaceBar(
-            title: Text(item.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+            title: Text(parseSeriesIdentity(item.name)?.title ?? item.name, maxLines: 1, overflow: TextOverflow.ellipsis),
             background: Stack(fit: StackFit.expand, children: [
               PosterImage(d?.backdrop ?? d?.poster ?? item.logo, icon: Icons.movie_outlined),
               const DecoratedBox(
