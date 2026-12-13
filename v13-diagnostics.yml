@@ -1,0 +1,57 @@
+name: Tamga Play V1.3 APK diagnostics
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - tamga-play-v1.3
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Source identity
+        run: |
+          mkdir -p diagnostics
+          git rev-parse HEAD | tee diagnostics/commit.txt
+          grep '^version:' pubspec.yaml | tee diagnostics/version.txt
+      - name: Generate Android platform
+        run: flutter create --platforms=android .
+      - name: Apply existing V1.2 Android configuration
+        run: python3 tools/configure_android.py
+      - name: Static checks
+        run: |
+          flutter pub get
+          flutter analyze --no-fatal-infos
+          flutter test
+      - name: Build APK
+        run: flutter build apk --release
+      - name: Verify compiled Android TV launcher and app identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          AAPT=$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -1)
+          "$AAPT" dump badging "$APK" > diagnostics/badging.txt
+          "$AAPT" dump xmltree "$APK" AndroidManifest.xml > diagnostics/manifest-tree.txt
+          grep -F "application-label:'Tamga Play'" diagnostics/badging.txt
+          grep -F 'android.intent.category.LEANBACK_LAUNCHER' diagnostics/manifest-tree.txt
+          grep -F 'android.intent.category.LAUNCHER' diagnostics/manifest-tree.txt
+          grep -F 'android.intent.action.MAIN' diagnostics/manifest-tree.txt
+          unzip -l "$APK" > diagnostics/apk-files.txt
+          grep -F 'tamga_tv_banner' diagnostics/apk-files.txt
+          sha256sum "$APK" > diagnostics/apk-sha256.txt
+          cp "$APK" diagnostics/Tamga-Play-V1.3-Diagnostic.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Tamga-V1.3-Diagnostics
+          path: diagnostics/
+          if-no-files-found: warn
