@@ -1,57 +1,220 @@
-name: Flutter APK Build
+name: Tamga Play V1.3 APK Build
 
 on:
   workflow_dispatch:
   push:
     branches:
       - main
+      - tamga-play-v1.3
+
+permissions:
+  contents: read
 
 jobs:
   build:
+    name: Build and Diagnose APK
     runs-on: ubuntu-latest
 
     steps:
+
       - name: Download source code
         uses: actions/checkout@v5
 
-      - name: Install Java
+      - name: Install Java 17
         uses: actions/setup-java@v5
-
         with:
-          distribution: 'temurin'
+          distribution: temurin
           java-version: '17'
 
       - name: Install Flutter
         uses: subosito/flutter-action@v2
         with:
-          channel: 'stable'
+          channel: stable
           cache: true
+
+      - name: Record build information
+        shell: bash
+        run: |
+          mkdir -p diagnostics
+
+          echo "Branch: $GITHUB_REF_NAME" \
+            > diagnostics/build-info.txt
+
+          echo "Commit: $(git rev-parse HEAD)" \
+            >> diagnostics/build-info.txt
+
+          flutter --version \
+            > diagnostics/flutter-version.txt
 
       - name: Generate Android platform
         run: flutter create --platforms=android .
 
       - name: Configure Android network
+        shell: bash
         run: |
-          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
 
-          sed -i '/<application/i\
-          \    <uses-permission android:name="android.permission.INTERNET" />\
-          \    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />' "$MANIFEST"
+          manifest = Path(
+              "android/app/src/main/AndroidManifest.xml"
+          )
 
-          sed -i 's/<application/<application android:usesCleartextTraffic="true"/' "$MANIFEST"
+          ns = "http://schemas.android.com/apk/res/android"
+          ET.register_namespace("android", ns)
 
-          echo "Android network permissions configured"
-          
-      - name: Install dependencies
+          tree = ET.parse(manifest)
+          root = tree.getroot()
+
+          android = "{" + ns + "}"
+
+          permissions = [
+              "android.permission.INTERNET",
+              "android.permission.ACCESS_NETWORK_STATE",
+          ]
+
+          existing = {
+              p.get(android + "name")
+              for p in root.findall("uses-permission")
+          }
+
+          for permission in permissions:
+              if permission not in existing:
+                  element = ET.Element("uses-permission")
+                  element.set(android + "name", permission)
+                  root.insert(0, element)
+
+          application = root.find("application")
+
+          if application is None:
+              raise RuntimeError(
+                  "Android application element not found"
+              )
+
+          application.set(
+              android + "usesCleartextTraffic",
+              "true"
+          )
+
+          tree.write(
+              manifest,
+              encoding="utf-8",
+              xml_declaration=True
+          )
+
+          print("Android network configured")
+          PY
+
+      - name: Configure Tamga Play Android TV
+        shell: bash
+        run: |
+          if [ -f tools/configure_android.py ]; then
+            python3 tools/configure_android.py
+          else
+            echo "TV configuration script not found"
+            echo "Continuing with existing Android manifest"
+          fi
+
+      - name: Install Flutter dependencies
         run: flutter pub get
 
-      - name: Build APK
+      - name: Analyze Flutter code
+        run: flutter analyze --no-fatal-infos
+
+      - name: Run Flutter tests
+        run: flutter test
+
+      - name: Build release APK
         run: flutter build apk --release
 
-      - name: Upload APK
+      - name: Diagnose Android TV APK
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          mkdir -p diagnostics
+
+          APK="build/app/outputs/flutter-apk/app-release.apk"
+
+          if [ ! -f "$APK" ]; then
+            echo "ERROR: APK not found"
+            exit 1
+          fi
+
+          AAPT=$(find "$ANDROID_HOME/build-tools" \
+            -name aapt -type f | sort -V | tail -1)
+
+          if [ -z "$AAPT" ]; then
+            echo "ERROR: Android AAPT not found"
+            exit 1
+          fi
+
+          "$AAPT" dump badging "$APK" \
+            > diagnostics/badging.txt
+
+          "$AAPT" dump xmltree "$APK" AndroidManifest.xml \
+            > diagnostics/manifest.txt
+
+          unzip -l "$APK" \
+            > diagnostics/apk-files.txt
+
+          sha256sum "$APK" \
+            > diagnostics/sha256.txt
+
+          echo "===== APPLICATION IDENTITY ====="
+
+          grep -E \
+            "package:|application-label|launchable-activity|leanback-launchable-activity" \
+            diagnostics/badging.txt || true
+
+          echo "===== TV LAUNCHER ====="
+
+          grep -E \
+            "LEANBACK_LAUNCHER|LAUNCHER|MAIN" \
+            diagnostics/manifest.txt || true
+
+          echo "===== TV BANNER ====="
+
+          grep -i "banner" \
+            diagnostics/manifest.txt || true
+
+          echo "===== ICON RESOURCES ====="
+
+          grep -i "mipmap" \
+            diagnostics/apk-files.txt || true
+
+          echo "===== APK SIZE ====="
+
+          ls -lh "$APK"
+
+          echo "===== APK SHA256 ====="
+
+          cat diagnostics/sha256.txt
+
+          echo "Diagnostics completed"
+
+      - name: Rename APK
+        shell: bash
+        run: |
+          mkdir -p release
+
+          cp \
+            build/app/outputs/flutter-apk/app-release.apk \
+            release/Tamga-Play-V1.3.apk
+
+      - name: Upload Tamga Play APK
         uses: actions/upload-artifact@v4
         with:
-          name: IPTV-Android-APK
-          path: build/app/outputs/flutter-apk/app-release.apk
+          name: Tamga-Play-V1.3-APK
+          path: release/Tamga-Play-V1.3.apk
           if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload Android TV diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tamga-V1.3-TV-Diagnostics
+          path: diagnostics/
+          if-no-files-found: warn
           retention-days: 30
