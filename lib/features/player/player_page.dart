@@ -53,7 +53,13 @@ class _State extends ConsumerState<PlayerPage> {
     super.initState();
     if (_mobile) SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     WakelockPlus.enable();
-    ps = PlayerService(live: entry.live, quality: ref.read(settingsProvider).quality);
+    final settings = ref.read(settingsProvider);
+    final decoderName = settings.read('video_decoder_mode');
+    final decoder = VideoDecoderMode.values.firstWhere(
+      (m) => m.name == decoderName,
+      orElse: () => VideoDecoderMode.automatic,
+    );
+    ps = PlayerService(live: entry.live, quality: settings.quality, videoDecoder: decoder);
     ps.onNotice = (m) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
     };

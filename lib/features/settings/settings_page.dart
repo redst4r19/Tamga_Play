@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/models.dart';
 import '../../core/tamga_themes.dart';
+import '../player/player_service.dart';
 import '../../core/providers.dart';
 import '../common/pin_dialog.dart';
 import '../common/widgets.dart';
@@ -94,6 +95,24 @@ class _State extends ConsumerState<SettingsPage> {
           ),
           const Divider(),
         const ListTile(title: Text('Oynatma')),
+        ListTile(
+          leading: const Icon(Icons.video_settings_outlined),
+          title: const Text('Video çözümleme modu'),
+          subtitle: const Text('Siyah ekran için Android TV uyumluluk veya yazılım modunu deneyin. Oynatıcıyı yeniden açın.'),
+          trailing: DropdownButton<VideoDecoderMode>(
+            value: VideoDecoderMode.values.firstWhere(
+              (m) => m.name == s.read('video_decoder_mode'),
+              orElse: () => VideoDecoderMode.automatic,
+            ),
+            items: [for (final m in VideoDecoderMode.values)
+              DropdownMenuItem(value: m, child: Text(m.label))],
+            onChanged: (m) {
+              if (m == null) return;
+              s.write('video_decoder_mode', m.name);
+              setState(() {});
+            },
+          ),
+        ),
         ListTile(
           title: const Text('Görüntü iyileştirme'),
           subtitle: const Text('Cihaz zorlanırsa otomatik olarak bir alt seviyeye iner.'),

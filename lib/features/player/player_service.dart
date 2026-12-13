@@ -10,10 +10,21 @@ import 'play_queue.dart';
 
 /// media_kit (libmpv) sarmalayıcısı: donanım çözme, uyarlanabilir önbellek,
 /// otomatik yeniden bağlanma ve zayıf cihazda kaliteyi kendiliğinden düşürme.
+enum VideoDecoderMode {
+  automatic('Otomatik', 'auto-safe'),
+  androidCompatibility('Android TV uyumluluk', 'mediacodec-copy'),
+  software('Yazılım çözümleme', 'no');
+
+  const VideoDecoderMode(this.label, this.mpvValue);
+  final String label;
+  final String mpvValue;
+}
+
 class PlayerService {
-  PlayerService({required this.live, required this.quality});
+  PlayerService({required this.live, required this.quality, this.videoDecoder = VideoDecoderMode.automatic});
 
   final bool live;
+  final VideoDecoderMode videoDecoder;
   QualityProfile quality;
 
   final Player player = Player(
@@ -54,7 +65,7 @@ class PlayerService {
     // ignore: unnecessary_statements
     controller; // dokular önceden oluşsun
     // auto-safe: güvenli donanım çözücüyü dener, yoksa kendiliğinden yazılıma düşer.
-    await _set('hwdec', 'auto-safe');
+    await _set('hwdec', videoDecoder.mpvValue);
     await _set('network-timeout', '15');
     // FFmpeg düzeyinde yeniden bağlanma (kısa kopmalarda oynatma kesilmez).
     await _set('stream-lavf-o',
