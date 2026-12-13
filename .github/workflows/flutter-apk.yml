@@ -48,6 +48,13 @@ jobs:
 
       - name: Generate Android platform
         run: flutter create --platforms=android .
+              - name: Remove generated Flutter example test
+        shell: bash
+        run: |
+          if [ -f test/widget_test.dart ]; then
+            echo "Removing generated Flutter example test"
+            rm test/widget_test.dart
+          fi
 
       - name: Configure Android network
         shell: bash
