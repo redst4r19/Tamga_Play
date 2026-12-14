@@ -1,5 +1,7 @@
-# Başlangıç paketi, tam V1.3 değildir
+# Tamga Play
 
-Yeni `tamga-play-v1.3` dalında `.github/workflows/v13-diagnostics.yml` dosyasını yükleyin. `tools/configure_android.py` dosyası önceki V1.2 dalından gelmelidir. Çalışan V1.2 workflow'unu değiştirmeyin.
+Tamga Play is a Flutter IPTV player for Android phones and Android TV. The V1.4.1 test build keeps the existing M3U/Xtream sources, SQLite data, series grouping, favorites/history, themes, and libmpv path, and adds a Media3 playback option.
 
-Bu ilk aşama derlenmiş APK'da Android TV launcher, banner, Tamga Play etiketi ve SHA256 bilgilerini denetler. Hata olursa `diagnostics/` içeriğini gönderin. **TV siyah ekranı, D-pad ve yeni özellikler bu pakette henüz değiştirilmedi.**
+On Android TV, Auto selects Media3 using Android's Leanback system feature; phones retain libmpv by default. Playback engine preference is stored locally on the device. The player has a D-pad focusable bottom control panel and connection diagnostics.
+
+GitHub Actions runs Flutter analysis and tests, generates Android project files, applies `tools/configure_android.py`, builds `Tamga-Play-V1.4.1.apk`, and checks the app label, phone/TV launchers, banner, icon, INTERNET permission, version, APK signature validity, and SHA-256. The APK is an Actions test artifact; no production signing certificate is configured. Test on the target TV and phone before release.

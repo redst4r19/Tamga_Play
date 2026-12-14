@@ -127,27 +127,38 @@ jobs:
           require_line "leanback-launchable-activity:" diagnostics/badging.txt
           require_line "application-icon-" diagnostics/badging.txt
           require_line "uses-permission: name='android.permission.INTERNET'" diagnostics/badging.txt
+          if [ "$GITHUB_REF_NAME" = "tamga-play-v1.3" ]; then
+            require_line "versionCode='14'" diagnostics/badging.txt
+            require_line "versionName='1.3.0'" diagnostics/badging.txt
+          else
+            require_line "versionCode='16'" diagnostics/badging.txt
+            require_line "versionName='1.4.1'" diagnostics/badging.txt
+          fi
           grep -Eq 'LEANBACK_LAUNCHER|LAUNCHER' diagnostics/manifest.txt
           application_line=$(grep -F "application: label='Tamga Play' " diagnostics/badging.txt)
           icon_path=$(sed -nE "s/.* icon='([^']+)'.*/\1/p" <<< "$application_line")
           banner_path=$(sed -nE "s/.* banner='([^']+)'.*/\1/p" <<< "$application_line")
           test -n "$icon_path"
           test -n "$banner_path"
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
+          test -n "$APKSIGNER"
+          "$APKSIGNER" verify --verbose "$APK"
+          "$APKSIGNER" verify --print-certs "$APK" > diagnostics/signing-certificate.txt
           unzip -Z1 "$APK" > diagnostics/apk-resource-paths.txt
           grep -Fxq "$icon_path" diagnostics/apk-resource-paths.txt
           grep -Fxq "$banner_path" diagnostics/apk-resource-paths.txt
-          echo "Verified Tamga Play label, phone/TV launchers, packaged icon ($icon_path), TV banner ($banner_path), and INTERNET permission."
+          echo "Verified Tamga Play label, version, phone/TV launchers, packaged icon ($icon_path), TV banner ($banner_path), APK signature, and INTERNET permission."
           if [ "$GITHUB_REF_NAME" = "tamga-play-v1.3" ]; then
             APK_NAME=Tamga-Play-V1.3.apk
           else
-            APK_NAME=Tamga-Play-V1.4.apk
+            APK_NAME=Tamga-Play-V1.4.1.apk
           fi
           cp "$APK" "release/$APK_NAME"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Tamga-Play-${{ github.ref_name == 'tamga-play-v1.3' && 'V1.3' || 'V1.4' }}-APK
+          name: Tamga-Play-${{ github.ref_name == 'tamga-play-v1.3' && 'V1.3' || 'V1.4.1' }}-APK
           path: release/Tamga-Play-V1.*.apk
           if-no-files-found: error
           retention-days: 30
