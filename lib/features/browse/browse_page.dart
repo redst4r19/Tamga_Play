@@ -1,15 +1,20 @@
+import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 
-import 'package:flutter/gestures.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:video_player/video_player.dart' as media3;
 
+import '../../core/device_profile.dart';
 import '../../core/models.dart';
 import '../../core/providers.dart';
 import '../../core/settings.dart';
 import '../../core/util/series.dart';
 import '../../data/content_repository.dart';
+import '../../data/net.dart';
 import '../../data/paged_source.dart';
 import '../categories/category_manager_page.dart';
 import '../common/pin_dialog.dart';
@@ -53,17 +58,30 @@ class _State extends ConsumerState<BrowsePage> {
   int sel = 0;
   late PagedSource src;
   final picked = <int, MediaItem>{}; // Favoriler/Son izlenenler'de çoklu seçim
+  late final Future<void> _deviceReady;
+  bool _isAndroidTv = false, _previewFullscreen = false, _previewLoading = false;
+  MediaItem? _previewItem;
+  String? _previewError;
+  media3.VideoPlayerController? _previewController;
+  int _previewGeneration = 0;
 
   Server get server => widget.server;
   Section get section => widget.section;
   bool get _isList => section == Section.live || section == Section.local;
   bool get _canPick =>
       src.spec.kind == ListKind.favorites || src.spec.kind == ListKind.history;
+  bool _selectionMode = false;
 
   @override
   void initState() {
     super.initState();
     _reload(first: true);
+    _deviceReady = _detectAndroidTv();
+  }
+
+  Future<void> _detectAndroidTv() async {
+    final isTv = await isAndroidTvDevice();
+    if (mounted) setState(() => _isAndroidTv = isTv);
   }
 
   List<RailEntry> _buildRail() {
@@ -110,6 +128,7 @@ class _State extends ConsumerState<BrowsePage> {
     }
     src = PagedSource(repo, rail[sel].spec);
     picked.clear();
+    _selectionMode = false;
   }
 
   Future<void> _select(int i) async {
@@ -127,16 +146,232 @@ class _State extends ConsumerState<BrowsePage> {
     });
   }
 
-  void _open(MediaItem it, int i) {
-    if (picked.isNotEmpty) return _toggle(it);
-    if (_isList) {
-      final q = PagedQueue(src, server, ref.read(settingsProvider).liveFormat);
-      launchPlayer(context, repo, q, i).then((_) => mounted ? setState(() {}) : null);
-    } else {
-      Navigator.push(context,
-              MaterialPageRoute<void>(builder: (_) => DetailPage(server: server, item: it)))
-          .then((_) => mounted ? setState(() => src.refresh()) : null);
+  Future<void> _open(MediaItem it, int i) async {
+    if (_selectionMode || picked.isNotEmpty) {
+      _toggle(it);
+      return;
     }
+    if (_isList) {
+      if (section == Section.live && Platform.isAndroid) {
+        await _deviceReady;
+        if (_isAndroidTv) {
+          await _previewLiveChannel(it);
+          if (mounted && MediaQuery.sizeOf(context).width < 720) {
+            setState(() => _previewFullscreen = true);
+          }
+          return;
+        }
+      }
+      final q = PagedQueue(src, server, ref.read(settingsProvider).liveFormat);
+      await launchPlayer(context, repo, q, i);
+      if (mounted) setState(() {});
+    } else {
+      await Navigator.push(
+        context,
+        MaterialPageRoute<void>(builder: (_) => DetailPage(server: server, item: it)),
+      );
+      if (mounted) setState(() => src.refresh());
+    }
+  }
+
+  Future<void> _previewLiveChannel(MediaItem item) async {
+    if (_previewItem?.id == item.id && _previewController != null) return;
+    final generation = ++_previewGeneration;
+    final previous = _previewController;
+    _previewController = null;
+    if (mounted) {
+      setState(() {
+        _previewItem = item;
+        _previewLoading = true;
+        _previewError = null;
+      });
+    }
+    await previous?.dispose();
+    if (!mounted || generation != _previewGeneration) return;
+
+    final entry = PlayEntry.fromItem(
+      server,
+      item,
+      liveFmt: prefs.liveFormat,
+    );
+    if (entry.url.isEmpty) {
+      setState(() {
+        _previewLoading = false;
+        _previewError = 'Bu kanalın oynatma adresi yok.';
+      });
+      return;
+    }
+    media3.VideoPlayerController? controller;
+    try {
+      final created = media3.VideoPlayerController.networkUrl(
+        Uri.parse(entry.url),
+        httpHeaders: {
+          ...entry.httpHeaders,
+          if (!entry.httpHeaders.keys.any((key) => key.toLowerCase() == 'user-agent'))
+            'User-Agent': kUserAgent,
+        },
+      );
+      controller = created;
+      _previewController = created;
+      await created.initialize().timeout(const Duration(seconds: 20));
+      if (!mounted || generation != _previewGeneration) {
+        await created.dispose();
+        return;
+      }
+      await created.play();
+      if (mounted && generation == _previewGeneration) {
+        setState(() => _previewLoading = false);
+      }
+    } catch (_) {
+      await controller?.dispose();
+      if (mounted && generation == _previewGeneration) {
+        setState(() {
+          _previewController = null;
+          _previewLoading = false;
+          _previewError = 'Kanal önizlemesi başlatılamadı.';
+        });
+      }
+    }
+  }
+
+  Widget _previewVideo() {
+    final controller = _previewController;
+    if (controller == null || !controller.value.isInitialized) {
+      return Center(
+        child: _previewLoading
+            ? const CircularProgressIndicator()
+            : Text(_previewError ?? 'Önizleme için bir kanal seçin.'),
+      );
+    }
+    return ClipRect(
+      child: Center(
+        child: AspectRatio(
+          aspectRatio: controller.value.aspectRatio > 0
+              ? controller.value.aspectRatio
+              : 16 / 9,
+          child: media3.VideoPlayer(controller),
+        ),
+      ),
+    );
+  }
+
+  Widget _livePreviewPane() {
+    final controller = _previewController;
+    return Padding(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: Colors.black,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: _previewVideo(),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            _previewItem?.name ?? 'Canlı TV önizlemesi',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          Row(
+            children: [
+              _previewPlayPause(controller),
+              const Spacer(),
+              FilledButton.tonalIcon(
+                onPressed: controller == null
+                    ? null
+                    : () => setState(() => _previewFullscreen = true),
+                icon: const Icon(Icons.fullscreen),
+                label: const Text('Tam ekran'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _previewFullscreenView() {
+    final controller = _previewController;
+    return ColoredBox(
+      color: Colors.black,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          _previewVideo(),
+          Align(
+            alignment: Alignment.bottomCenter,
+            child: SafeArea(
+              top: false,
+              child: Container(
+                margin: const EdgeInsets.all(16),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: .82),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  children: [
+                    IconButton(
+                      autofocus: true,
+                      tooltip: 'Listeye dön',
+                      onPressed: () => setState(() => _previewFullscreen = false),
+                      icon: const Icon(Icons.fullscreen_exit, color: Colors.white),
+                    ),
+                    Expanded(
+                      child: Text(
+                        _previewItem?.name ?? 'Canlı TV',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: Colors.white),
+                      ),
+                    ),
+                    _previewPlayPause(controller, color: Colors.white),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _previewPlayPause(media3.VideoPlayerController? controller,
+      {Color? color}) {
+    if (controller == null) {
+      return IconButton(
+        tooltip: 'Oynat',
+        onPressed: null,
+        icon: Icon(Icons.play_arrow, color: color),
+      );
+    }
+    return ValueListenableBuilder<media3.VideoPlayerValue>(
+      valueListenable: controller,
+      builder: (context, value, _) => IconButton(
+        tooltip: value.isPlaying ? 'Duraklat' : 'Oynat',
+        onPressed: () => value.isPlaying ? controller.pause() : controller.play(),
+        icon: Icon(value.isPlaying ? Icons.pause : Icons.play_arrow, color: color),
+      ),
+    );
+  }
+
+  KeyEventResult _onPreviewFullscreenKey(FocusNode _, KeyEvent event) {
+    if (event is KeyDownEvent &&
+        (event.logicalKey == LogicalKeyboardKey.escape ||
+            event.logicalKey == LogicalKeyboardKey.goBack)) {
+      setState(() => _previewFullscreen = false);
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
   }
 
   void _toggle(MediaItem it) =>
@@ -175,7 +410,13 @@ class _State extends ConsumerState<BrowsePage> {
   PreferredSizeWidget _appBar() {
     if (picked.isNotEmpty) {
       return AppBar(
-        leading: IconButton(icon: const Icon(Icons.close), onPressed: () => setState(picked.clear)),
+        leading: IconButton(
+          icon: const Icon(Icons.close),
+          onPressed: () => setState(() {
+            picked.clear();
+            _selectionMode = false;
+          }),
+        ),
         title: Text('${picked.length} seçildi'),
         actions: [
           IconButton(tooltip: 'Seçilenleri sil', icon: const Icon(Icons.delete_outline), onPressed: _deleteSelected),
@@ -191,6 +432,15 @@ class _State extends ConsumerState<BrowsePage> {
           onPressed: () => Navigator.push(
               context, MaterialPageRoute<void>(builder: (_) => SearchPage(server: server))),
         ),
+        if (_canPick)
+          IconButton(
+            tooltip: _selectionMode ? 'Seçim modunu kapat' : 'Öğe seç',
+            icon: Icon(_selectionMode ? Icons.check_box : Icons.check_box_outline_blank),
+            onPressed: () => setState(() {
+              _selectionMode = !_selectionMode;
+              if (!_selectionMode) picked.clear();
+            }),
+          ),
         if (_canPick && src.total > 0)
           IconButton(tooltip: 'Tümünü temizle', icon: const Icon(Icons.delete_sweep_outlined), onPressed: _clearAll),
         if (section == Section.local)
@@ -251,30 +501,16 @@ class _State extends ConsumerState<BrowsePage> {
         overflow: TextOverflow.ellipsis,
       ),
       subtitle: section == Section.live ? NowNextBar(repo: repo, item: it) : null,
-      trailing: IconButton(
-        tooltip: 'Favori',
-        icon: Icon(repo.isFav(it) ? Icons.star : Icons.star_border,
-            color: repo.isFav(it) ? Colors.amber : null),
-        onPressed: () => _fav(it),
+      trailing: Icon(
+        repo.isFav(it) ? Icons.star : Icons.star_border,
+        color: repo.isFav(it) ? Colors.amber : null,
       ),
-      onTap: () => _open(it, i),
-      onLongPress: section == Section.live
-          ? null
-          : _canPick
-              ? () => _toggle(it)
-              : null,
     );
-    if (section != Section.live) return row;
-    return RawGestureDetector(
-      gestures: {
-        LongPressGestureRecognizer: GestureRecognizerFactoryWithHandlers<
-            LongPressGestureRecognizer>(
-          () => LongPressGestureRecognizer(
-            duration: const Duration(milliseconds: 700),
-          ),
-          (recognizer) => recognizer.onLongPress = () => _fav(it),
-        ),
-      },
+    return TamgaActionCard(
+      key: ValueKey('media-${it.id}'),
+      semanticLabel: '${it.name}, ${repo.isFav(it) ? 'favori' : 'favoriye eklenebilir'}',
+      onActivate: () => _open(it, i),
+      onLongActivate: () => _fav(it),
       child: row,
     );
   }
@@ -282,9 +518,11 @@ class _State extends ConsumerState<BrowsePage> {
   Widget _poster(MediaItem it, int i) {
     final fav = repo.isFav(it);
     final on = picked.containsKey(it.id);
-    return InkWell(
-      onTap: () => _open(it, i),
-      onLongPress: _canPick ? () => _toggle(it) : null,
+    return TamgaActionCard(
+      key: ValueKey('media-${it.id}'),
+      semanticLabel: '${it.name}, ${fav ? 'favori' : 'favoriye eklenebilir'}',
+      onActivate: () => _open(it, i),
+      onLongActivate: () => _fav(it),
       child: Container(
         decoration: BoxDecoration(
           border: on ? Border.all(color: Theme.of(context).colorScheme.primary, width: 3) : null,
@@ -296,14 +534,13 @@ class _State extends ConsumerState<BrowsePage> {
               Positioned(
                 top: 0,
                 right: 0,
-                child: IconButton(
-                  tooltip: 'Favori',
-                  iconSize: 20,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints.tightFor(width: 32, height: 32),
-                  style: IconButton.styleFrom(backgroundColor: Colors.black45),
-                  icon: Icon(fav ? Icons.star : Icons.star_border, color: fav ? Colors.amber : Colors.white),
-                  onPressed: () => _fav(it),
+                child: Padding(
+                  padding: const EdgeInsets.all(6),
+                  child: Icon(
+                    fav ? Icons.star : Icons.star_border,
+                    color: fav ? Colors.amber : Colors.white,
+                    size: 20,
+                  ),
                 ),
               ),
             ]),
@@ -350,16 +587,49 @@ class _State extends ConsumerState<BrowsePage> {
   @override
   Widget build(BuildContext context) {
     final wide = MediaQuery.sizeOf(context).width >= 720;
+    final showPreviewPane = section == Section.live && _isAndroidTv && wide;
     return Scaffold(
-      appBar: _appBar(),
-      drawer: wide ? null : Drawer(child: SafeArea(child: _railView(inDrawer: true))),
-      body: wide
-          ? Row(children: [
-              SizedBox(width: 250, child: _railView(inDrawer: false)),
-              const VerticalDivider(width: 1),
-              Expanded(child: _content()),
-            ])
-          : _content(),
+      appBar: _previewFullscreen ? null : _appBar(),
+      drawer: wide || _previewFullscreen
+          ? null
+          : Drawer(child: SafeArea(child: _railView(inDrawer: true))),
+      body: PopScope<void>(
+        canPop: !_previewFullscreen,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && _previewFullscreen) {
+            setState(() => _previewFullscreen = false);
+          }
+        },
+        child: _previewFullscreen
+            ? Focus(
+                canRequestFocus: false,
+                onKeyEvent: _onPreviewFullscreenKey,
+                child: _previewFullscreenView(),
+              )
+            : wide
+                ? Row(children: [
+                    SizedBox(width: 250, child: _railView(inDrawer: false)),
+                    const VerticalDivider(width: 1),
+                    Expanded(
+                      child: showPreviewPane
+                          ? Row(children: [
+                              Expanded(flex: 6, child: _content()),
+                              const VerticalDivider(width: 1),
+                              Expanded(flex: 4, child: _livePreviewPane()),
+                            ])
+                          : _content(),
+                    ),
+                  ])
+                : _content(),
+      ),
     );
+  }
+
+  @override
+  void dispose() {
+    _previewGeneration++;
+    final controller = _previewController;
+    if (controller != null) unawaited(controller.dispose());
+    super.dispose();
   }
 }

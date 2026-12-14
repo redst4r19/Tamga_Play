@@ -1,8 +1,137 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../core/models.dart';
 import '../../core/util/text.dart';
 import '../../data/content_repository.dart';
+
+/// One TV-focus target for a media card: short OK activates, held OK toggles its action.
+class TamgaActionCard extends StatefulWidget {
+  const TamgaActionCard({
+    super.key,
+    required this.child,
+    required this.onActivate,
+    required this.onLongActivate,
+    this.autofocus = false,
+    this.semanticLabel,
+    this.holdDuration = const Duration(milliseconds: 700),
+  });
+
+  final Widget child;
+  final VoidCallback onActivate;
+  final VoidCallback onLongActivate;
+  final bool autofocus;
+  final String? semanticLabel;
+  final Duration holdDuration;
+
+  @override
+  State<TamgaActionCard> createState() => _TamgaActionCardState();
+}
+
+class _TamgaActionCardState extends State<TamgaActionCard> {
+  final _focusNode = FocusNode(debugLabel: 'tamga-media-card');
+  Timer? _holdTimer;
+  bool _focused = false;
+  bool _longActivated = false;
+
+  bool _isConfirm(LogicalKeyboardKey key) =>
+      key == LogicalKeyboardKey.select ||
+      key == LogicalKeyboardKey.enter ||
+      key == LogicalKeyboardKey.numpadEnter ||
+      key == LogicalKeyboardKey.space;
+
+  KeyEventResult _onKeyEvent(FocusNode _, KeyEvent event) {
+    if (!_isConfirm(event.logicalKey)) return KeyEventResult.ignored;
+    if (event is KeyDownEvent) {
+      _holdTimer?.cancel();
+      _longActivated = false;
+      _holdTimer = Timer(widget.holdDuration, () {
+        if (!mounted || !_focusNode.hasFocus) return;
+        _longActivated = true;
+        widget.onLongActivate();
+      });
+      return KeyEventResult.handled;
+    }
+    if (event is KeyRepeatEvent) return KeyEventResult.handled;
+    if (event is KeyUpEvent) {
+      _holdTimer?.cancel();
+      if (!_longActivated) widget.onActivate();
+      _longActivated = false;
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.handled;
+  }
+
+  @override
+  void dispose() {
+    _holdTimer?.cancel();
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final radius = BorderRadius.circular(12);
+    return Focus(
+      focusNode: _focusNode,
+      autofocus: widget.autofocus,
+      onKeyEvent: _onKeyEvent,
+      onFocusChange: (focused) {
+        _holdTimer?.cancel();
+        if (mounted) {
+          setState(() => _focused = focused);
+          if (focused) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) {
+                unawaited(Scrollable.ensureVisible(
+                  context,
+                  alignment: .5,
+                  duration: const Duration(milliseconds: 120),
+                ));
+              }
+            });
+          }
+        }
+      },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 100),
+        decoration: BoxDecoration(
+          borderRadius: radius,
+          border: Border.all(
+            color: _focused
+                ? theme.colorScheme.primary
+                : theme.colorScheme.outline.withValues(alpha: .28),
+            width: _focused ? 3 : 1,
+          ),
+          boxShadow: _focused
+              ? [BoxShadow(color: theme.colorScheme.primary.withValues(alpha: .24), blurRadius: 12)]
+              : null,
+        ),
+        child: ClipRRect(
+          borderRadius: radius,
+          child: Semantics(
+            button: true,
+            label: widget.semanticLabel,
+            onTap: widget.onActivate,
+            onLongPress: widget.onLongActivate,
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                canRequestFocus: false,
+                onTap: widget.onActivate,
+                onLongPress: widget.onLongActivate,
+                child: widget.child,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 /// Ağdan gelen küçük resim: düşük çözünürlükte çözülür (bellek tasarrufu).
 class PosterImage extends StatelessWidget {

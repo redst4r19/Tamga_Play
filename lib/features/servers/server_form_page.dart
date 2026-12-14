@@ -1,11 +1,14 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../../core/device_profile.dart';
 import '../../core/models.dart';
 import '../../core/providers.dart';
 import '../../data/api/xtream_client.dart';
@@ -31,6 +34,8 @@ class _State extends ConsumerState<ServerFormPage> {
   String? pickedPath, error;
   XtreamAccountStatus? accountStatus;
   bool busy = false;
+  bool _tvMode = Platform.isAndroid;
+  TextEditingController? _focusedField;
   final Map<TextEditingController, FocusNode> _fieldFocuses = {};
 
   FocusNode _focusFor(TextEditingController controller) =>
@@ -48,6 +53,17 @@ class _State extends ConsumerState<ServerFormPage> {
       focus.dispose();
     }
     super.dispose();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_detectTvMode());
+  }
+
+  Future<void> _detectTvMode() async {
+    final isTv = await isAndroidTvDevice();
+    if (mounted) setState(() => _tvMode = isTv);
   }
 
   Future<void> _pick() async {
@@ -163,32 +179,83 @@ class _State extends ConsumerState<ServerFormPage> {
 
   Widget _entry(TextEditingController controller, String label,
       {bool secret = false, TextInputType? keyboardType}) {
-    // Directional navigation is used by Android TV D-pad remotes.
-    // Do not focus an editable TextField until OK is explicitly pressed.
-    final tv = MediaQuery.navigationModeOf(context) == NavigationMode.directional;
-    if (!tv) {
+    if (!_tvMode) {
       return TextField(controller: controller, obscureText: secret,
         keyboardType: keyboardType, textInputAction: TextInputAction.next,
         decoration: InputDecoration(labelText: label));
     }
     final focus = _focusFor(controller);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: ListTile(
-        focusNode: focus,
-        autofocus: controller == name,
-        focusColor: Theme.of(context).colorScheme.primary.withValues(alpha: .24),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8),
-          side: BorderSide(color: Theme.of(context).colorScheme.outline)),
-        title: Text(label),
-        subtitle: Text(secret ? (controller.text.isEmpty ? 'Girmek için OK' : '••••••••')
-          : (controller.text.isEmpty ? 'Girmek için OK' : controller.text)),
-        trailing: const Icon(Icons.edit_outlined),
-        onTap: () async {
-          await _editOnTv(controller, label, secret: secret);
-          if (mounted) focus.requestFocus();
-        },
-      ),
+    BuildContext? fieldContext;
+    Future<void> edit() async {
+      await _editOnTv(controller, label, secret: secret);
+      if (mounted) focus.requestFocus();
+    }
+
+    return Focus(
+      focusNode: focus,
+      autofocus: controller == name,
+      onFocusChange: (focused) {
+        if (mounted) {
+          setState(() => _focusedField = focused ? controller : null);
+          if (focused) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              final currentContext = fieldContext;
+              if (mounted && currentContext != null) {
+                unawaited(Scrollable.ensureVisible(
+                  currentContext,
+                  alignment: .5,
+                  duration: const Duration(milliseconds: 120),
+                ));
+              }
+            });
+          }
+        }
+      },
+      onKeyEvent: (_, event) {
+        final key = event.logicalKey;
+        if (key != LogicalKeyboardKey.select &&
+            key != LogicalKeyboardKey.enter &&
+            key != LogicalKeyboardKey.numpadEnter) {
+          return KeyEventResult.ignored;
+        }
+        if (event is KeyUpEvent) {
+          unawaited(edit());
+        }
+        return KeyEventResult.handled;
+      },
+      child: Builder(builder: (currentContext) {
+        fieldContext = currentContext;
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 100),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: _focusedField == controller
+                    ? Theme.of(context).colorScheme.primary
+                    : Theme.of(context).colorScheme.outline,
+                width: _focusedField == controller ? 3 : 1,
+              ),
+            ),
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                canRequestFocus: false,
+                borderRadius: BorderRadius.circular(8),
+                onTap: edit,
+                child: ListTile(
+                  title: Text(label),
+                  subtitle: Text(secret
+                      ? (controller.text.isEmpty ? 'Girmek için OK' : '••••••••')
+                      : (controller.text.isEmpty ? 'Girmek için OK' : controller.text)),
+                  trailing: const Icon(Icons.edit_outlined),
+                ),
+              ),
+            ),
+          ),
+        );
+      }),
     );
   }
 
