@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
@@ -89,7 +91,11 @@ class XtreamClient {
       r = await (_client?.get(uri, headers: {'User-Agent': kUserAgent}) ??
               http.get(uri, headers: {'User-Agent': kUserAgent}))
           .timeout(timeout);
-    } catch (_) {
+    } on TimeoutException {
+      throw XtreamException('Sunucu yanıtı zaman aşımına uğradı.');
+    } on SocketException {
+      throw XtreamException('Sunucuya ulaşılamadı. Ağ bağlantısını ve adresi kontrol edin.');
+    } on http.ClientException {
       throw XtreamException('Sunucuya ulaşılamadı. Ağ bağlantısını ve adresi kontrol edin.');
     }
     if (r.statusCode != 200) throw XtreamException('Sunucu HTTP ${r.statusCode} döndürdü.');

@@ -223,6 +223,8 @@ void main() {
         name TEXT NOT NULL,
         section TEXT NOT NULL,
         series_key TEXT,
+        season_no INTEGER,
+        episode_no INTEGER,
         stream_url TEXT
       );
       INSERT INTO items(id,name,section,series_key,stream_url)
