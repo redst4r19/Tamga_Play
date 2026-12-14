@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -238,31 +239,31 @@ class _State extends ConsumerState<BrowsePage> {
   Widget _row(MediaItem it, int i) {
     final on = picked.containsKey(it.id);
     final row = ListTile(
-        selected: on,
-        leading: SizedBox(
-          width: 44,
-          height: 44,
-          child: PosterImage(it.logo, size: 44, fit: BoxFit.contain),
-        ),
-        title: Text(
-          section == Section.series ? (parseSeriesIdentity(it.name)?.title ?? it.name) : it.name,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-        subtitle: section == Section.live ? NowNextBar(repo: repo, item: it) : null,
-        trailing: IconButton(
-          tooltip: 'Favori',
-          icon: Icon(repo.isFav(it) ? Icons.star : Icons.star_border,
-              color: repo.isFav(it) ? Colors.amber : null),
-          onPressed: () => _fav(it),
-        ),
-        onTap: () => _open(it, i),
-        onLongPress: section == Section.live
-            ? null
-            : _canPick
-                ? () => _toggle(it)
-                : null,
+      selected: on,
+      leading: SizedBox(
+        width: 44,
+        height: 44,
+        child: PosterImage(it.logo, size: 44, fit: BoxFit.contain),
       ),
+      title: Text(
+        section == Section.series ? (parseSeriesIdentity(it.name)?.title ?? it.name) : it.name,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      subtitle: section == Section.live ? NowNextBar(repo: repo, item: it) : null,
+      trailing: IconButton(
+        tooltip: 'Favori',
+        icon: Icon(repo.isFav(it) ? Icons.star : Icons.star_border,
+            color: repo.isFav(it) ? Colors.amber : null),
+        onPressed: () => _fav(it),
+      ),
+      onTap: () => _open(it, i),
+      onLongPress: section == Section.live
+          ? null
+          : _canPick
+              ? () => _toggle(it)
+              : null,
+    );
     if (section != Section.live) return row;
     return RawGestureDetector(
       gestures: {
