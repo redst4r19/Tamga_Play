@@ -31,11 +31,21 @@ class _State extends ConsumerState<ServerFormPage> {
   String? pickedPath, error;
   XtreamAccountStatus? accountStatus;
   bool busy = false;
+  final Map<TextEditingController, FocusNode> _fieldFocuses = {};
+
+  FocusNode _focusFor(TextEditingController controller) =>
+      _fieldFocuses.putIfAbsent(
+        controller,
+        () => FocusNode(debugLabel: 'server-field-${controller.hashCode}'),
+      );
 
   @override
   void dispose() {
     for (final c in [name, url, user, pass]) {
       c.dispose();
+    }
+    for (final focus in _fieldFocuses.values) {
+      focus.dispose();
     }
     super.dispose();
   }
@@ -161,9 +171,11 @@ class _State extends ConsumerState<ServerFormPage> {
         keyboardType: keyboardType, textInputAction: TextInputAction.next,
         decoration: InputDecoration(labelText: label));
     }
+    final focus = _focusFor(controller);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: ListTile(
+        focusNode: focus,
         autofocus: controller == name,
         focusColor: Theme.of(context).colorScheme.primary.withValues(alpha: .24),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8),
@@ -172,7 +184,10 @@ class _State extends ConsumerState<ServerFormPage> {
         subtitle: Text(secret ? (controller.text.isEmpty ? 'Girmek için OK' : '••••••••')
           : (controller.text.isEmpty ? 'Girmek için OK' : controller.text)),
         trailing: const Icon(Icons.edit_outlined),
-        onTap: () => _editOnTv(controller, label, secret: secret),
+        onTap: () async {
+          await _editOnTv(controller, label, secret: secret);
+          if (mounted) focus.requestFocus();
+        },
       ),
     );
   }

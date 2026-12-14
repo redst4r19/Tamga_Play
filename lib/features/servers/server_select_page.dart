@@ -10,7 +10,8 @@ import 'server_form_page.dart';
 
 /// Birden fazla kayıtlı sunucu varken açılışta gelen sunucu seçim ekranı.
 class ServerSelectPage extends ConsumerStatefulWidget {
-  const ServerSelectPage({super.key});
+  const ServerSelectPage({super.key, this.selectionOnly = false});
+  final bool selectionOnly;
   @override
   ConsumerState<ServerSelectPage> createState() => _State();
 }
@@ -56,8 +57,17 @@ class _State extends ConsumerState<ServerSelectPage> {
                 leading: Icon(s.type == SourceType.xtream ? Icons.cloud_outlined : Icons.playlist_play),
                 title: Text(s.name),
                 subtitle: Text(s.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
-                onTap: () => Navigator.push(
-                    context, MaterialPageRoute<void>(builder: (_) => HomePage(server: s))),
+                onTap: () {
+                  if (widget.selectionOnly) {
+                    ref.read(settingsProvider).write('last_server_id', '${s.id}');
+                    Navigator.pop(context, s);
+                  } else {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(builder: (_) => HomePage(server: s)),
+                    );
+                  }
+                },
                 trailing: s.id < 0
                     ? null
                     : Row(mainAxisSize: MainAxisSize.min, children: [

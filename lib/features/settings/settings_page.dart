@@ -100,7 +100,7 @@ class _State extends ConsumerState<SettingsPage> {
             leading: const Icon(Icons.settings_input_component_outlined),
             title: const Text('Oynatma motoru'),
             subtitle: const Text(
-              'Otomatik: Android TV yön bulmalı kumandada Media3, diğer cihazlarda libmpv. '
+              'Otomatik: Android Leanback TV\'lerde Media3, telefonlarda libmpv. '
               'Tercih bu cihazda saklanır.',
             ),
             trailing: DropdownButton<PlaybackEnginePreference>(

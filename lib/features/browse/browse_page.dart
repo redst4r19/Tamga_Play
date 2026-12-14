@@ -237,19 +237,44 @@ class _State extends ConsumerState<BrowsePage> {
 
   Widget _row(MediaItem it, int i) {
     final on = picked.containsKey(it.id);
-    return ListTile(
-      selected: on,
-      leading: SizedBox(width: 44, height: 44, child: PosterImage(it.logo, size: 44, fit: BoxFit.contain)),
-      title: Text(section == Section.series ? (parseSeriesIdentity(it.name)?.title ?? it.name) : it.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: section == Section.live ? NowNextBar(repo: repo, item: it) : null,
-      trailing: IconButton(
-        tooltip: 'Favori',
-        icon: Icon(repo.isFav(it) ? Icons.star : Icons.star_border,
-            color: repo.isFav(it) ? Colors.amber : null),
-        onPressed: () => _fav(it),
+    final row = ListTile(
+        selected: on,
+        leading: SizedBox(
+          width: 44,
+          height: 44,
+          child: PosterImage(it.logo, size: 44, fit: BoxFit.contain),
+        ),
+        title: Text(
+          section == Section.series ? (parseSeriesIdentity(it.name)?.title ?? it.name) : it.name,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        subtitle: section == Section.live ? NowNextBar(repo: repo, item: it) : null,
+        trailing: IconButton(
+          tooltip: 'Favori',
+          icon: Icon(repo.isFav(it) ? Icons.star : Icons.star_border,
+              color: repo.isFav(it) ? Colors.amber : null),
+          onPressed: () => _fav(it),
+        ),
+        onTap: () => _open(it, i),
+        onLongPress: section == Section.live
+            ? null
+            : _canPick
+                ? () => _toggle(it)
+                : null,
       ),
-      onTap: () => _open(it, i),
-      onLongPress: _canPick ? () => _toggle(it) : null,
+    if (section != Section.live) return row;
+    return RawGestureDetector(
+      gestures: {
+        LongPressGestureRecognizer: GestureRecognizerFactoryWithHandlers<
+            LongPressGestureRecognizer>(
+          () => LongPressGestureRecognizer(
+            duration: const Duration(milliseconds: 700),
+          ),
+          (recognizer) => recognizer.onLongPress = () => _fav(it),
+        ),
+      },
+      child: row,
     );
   }
 
