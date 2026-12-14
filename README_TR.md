@@ -1,6 +1,6 @@
-# Tamga Play V1.5.0 Beta
+# Tamga Play V1.5.1 Beta
 
-V1.5.0 beta, mevcut V1.4.2 geliştirmesinin devamıdır; M3U/Xtream sağlayıcıları, SQLite kullanıcı verisi, dizi gruplama ve sezon/bölüm akışı, favoriler/geçmiş/izleme ilerlemesi, temalar, Media3 ve libmpv korunur.
+V1.5.1 beta, mevcut V1.4.2/V1.5.0 geliştirmesinin devamıdır; M3U/Xtream sağlayıcıları, SQLite kullanıcı verisi, dizi gruplama ve sezon/bölüm akışı, favoriler/geçmiş/izleme ilerlemesi, temalar, Media3 ve libmpv korunur.
 
 ## Bu sürüm
 
@@ -9,12 +9,13 @@ V1.5.0 beta, mevcut V1.4.2 geliştirmesinin devamıdır; M3U/Xtream sağlayıcı
 - Gezinme, sağlayıcı/bölüm/liste başına odaklı öğeyi ve kaydırma konumunu saklar. Hatırlanan öğe artık yoksa ekran olağan gezinme akışını korur.
 - Video sabit, kırpılmış görünüm alanında tutulur; oynatıcı kontrolleri video yerleşimini değiştirmeden üst katmanda görünür. Bu bir yerleşim düzeltmesidir, TCL'deki yeşil şeridin kesin çözüldüğü iddiası değildir; fiziksel doğrulama gerekir.
 - Özellik kullanılabilirliği için küçük bir kayıt tablosu eklendi. Mevcut özellikler ücretsizdir; bulut eşitleme ve akış kaydı henüz uygulanmamıştır. Ödeme/lisans zorlaması yoktur.
+- Oynatma motoru tercihi oynatıcı içi Cinema denetimlerinden kaldırılıp Ayarlar'da bırakılmıştır. Fiziksel geri tuşu bir basışta bir kez işlenir; tam ekran canlı önizlemeden çıkınca hatırlanan kanala odak geri yüklenir.
 
-Mevcut `video_player` genel API'si ses parçalarını seçebilir; gömülü/HLS altyazı parçalarını listeleyip seçme API'si sunmaz. Media3'te harici SRT/WebVTT dosyaları ve kayıtlı görünüm ayarları, libmpv'de mevcut altyazı parçası akışı korunmuştur. Yeni oynatıcı bağımlılığı eklenmemiştir.
+Mevcut `video_player` genel API'si ses parçalarını seçebilir; gömülü/HLS altyazı parçalarını listeleyip seçme API'si sunmaz. Media3'te harici SRT/WebVTT dosyaları ve kayıtlı görünüm ayarları, libmpv'de mevcut altyazı parçası akışı korunmuştur. Gömülü Media3 altyazı seçimi uygulanmamıştır; sahte parça listesi gösterilmez ve yeni oynatıcı bağımlılığı eklenmemiştir.
 
 ## Derleme ve doğrulama
 
-GitHub Actions; Flutter analizini ve testleri çalıştırır, `Tamga-Play-V1.5.0.apk` ile `Tamga-Play-Beta.aab` üretir. Uygulama adı/sürümü, telefon ve TV launcher'ları, ikon/banner, INTERNET izni, APK imza bütünlüğü, arm64-v8a içeriği, APK 16 KiB ZIP hizalaması ve checksum'lar denetlenir. Bu kontroller TCL 65C735 ve telefondaki fiziksel testi ikame etmez.
+GitHub Actions; Flutter analizini ve testleri çalıştırır, `Tamga-Play-V1.5.1.apk` ile `Tamga-Play-Beta.aab` üretir. Uygulama adı/sürümü, telefon ve TV launcher'ları, ikon/banner, INTERNET izni, APK imza bütünlüğü, arm64-v8a içeriği, APK ZIP hizalaması ve okuyucu varsa yerel ELF 16 KiB hizalaması ile checksum'lar denetlenir. Bu kontroller TCL 65C735 ve telefondaki fiziksel testi ikame etmez.
 
 Depoda Android upload-keystore GitHub Actions sırrı bulunmuyor. Bu nedenle üretilen APK/AAB Android debug anahtarıyla imzalanan test çıktılarıdır; Google Play'e yüklemeye veya üretim kullanımına hazır değildir. Workflow imzalama kimlik bilgilerini koda eklemez. Play'e göndermeden önce korumalı GitHub Actions sırları ve açık Gradle release imzalama yapılandırılmalıdır. Mağaza görsellerinin lisans/kaynak geçmişi bağımsız olarak doğrulanmamıştır.
 

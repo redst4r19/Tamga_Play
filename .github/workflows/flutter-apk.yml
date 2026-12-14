@@ -137,9 +137,9 @@ jobs:
             require_line "versionName='1.3.0'" diagnostics/badging.txt
             APK_NAME=Tamga-Play-V1.3.apk
           else
-            require_line "versionCode='18'" diagnostics/badging.txt
-            require_line "versionName='1.5.0'" diagnostics/badging.txt
-            APK_NAME=Tamga-Play-V1.5.0.apk
+            require_line "versionCode='19'" diagnostics/badging.txt
+            require_line "versionName='1.5.1'" diagnostics/badging.txt
+            APK_NAME=Tamga-Play-V1.5.1.apk
           fi
           grep -Eq 'LEANBACK_LAUNCHER|LAUNCHER' diagnostics/manifest.txt
           application_line=$(grep -F "application: label='Tamga Play' " diagnostics/badging.txt)
@@ -156,8 +156,11 @@ jobs:
           "$ZIPALIGN" -c -P 16 4 "$APK"
           unzip -Z1 "$APK" | grep -Eq '^lib/arm64-v8a/[^/]+\.so$'
           READELF=$(find "$ANDROID_HOME" -type f -name llvm-readelf | sort -V | tail -1)
+          if [ -z "$READELF" ]; then
+            READELF=$(command -v readelf || true)
+          fi
           if [ -n "$READELF" ]; then
-            if python3 - "$APK" "$READELF" > diagnostics/arm64-elf-page-alignment.txt <<'PY'
+            python3 - "$APK" "$READELF" > diagnostics/arm64-elf-page-alignment.txt <<'PY'
           from pathlib import Path
           import re
           import subprocess
@@ -198,11 +201,7 @@ jobs:
               raise SystemExit(1)
           print('All arm64-v8a ELF LOAD segments are 16 KiB aligned.')
           PY
-            then
-              echo "16 KiB arm64 ELF page alignment passed."
-            else
-              echo "::warning::At least one packaged arm64-v8a ELF segment is not 16 KiB aligned; see diagnostics."
-            fi
+            echo "16 KiB arm64 ELF page alignment passed."
           else
             echo "llvm-readelf unavailable; ELF page alignment was not verified." | tee diagnostics/arm64-elf-page-alignment.txt
             echo "::warning::llvm-readelf unavailable; ELF page alignment was not verified."
@@ -222,7 +221,7 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Tamga-Play-${{ github.ref_name == 'tamga-play-v1.3' && 'V1.3' || 'V1.5.0' }}-APK
+          name: Tamga-Play-${{ github.ref_name == 'tamga-play-v1.3' && 'V1.3' || 'V1.5.1' }}-APK
           path: release/Tamga-Play-V1.*.apk
           if-no-files-found: error
           retention-days: 30

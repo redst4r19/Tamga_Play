@@ -145,7 +145,7 @@ class _ConnectionDiagnosticsPageState extends State<ConnectionDiagnosticsPage> {
         request.headers.set(header.key, header.value);
       }
       if (!entry.httpHeaders.keys.any((key) => key.toLowerCase() == 'user-agent')) {
-        request.headers.set('User-Agent', 'TamgaPlay/1.5.0');
+        request.headers.set('User-Agent', 'TamgaPlay/1.5.1');
       }
       final response = await request.close().timeout(const Duration(seconds: 8));
       responseWatch.stop();
@@ -217,7 +217,7 @@ class _ConnectionDiagnosticsPageState extends State<ConnectionDiagnosticsPage> {
     final watch = Stopwatch()..start();
     try {
       final request = await client.getUrl(uri).timeout(const Duration(seconds: 8));
-      request.headers.set('User-Agent', 'TamgaPlay/1.5.0');
+      request.headers.set('User-Agent', 'TamgaPlay/1.5.1');
       final response = await request.close().timeout(const Duration(seconds: 8));
       watch.stop();
       _set('HTTP/TLS', 'HTTP ${response.statusCode} • ilk yanıt ${watch.elapsedMilliseconds} ms');
