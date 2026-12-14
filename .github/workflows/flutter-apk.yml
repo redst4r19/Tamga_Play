@@ -125,15 +125,18 @@ jobs:
           require_line "application-label:'Tamga Play'" diagnostics/badging.txt
           require_line "launchable-activity:" diagnostics/badging.txt
           require_line "leanback-launchable-activity:" diagnostics/badging.txt
-          require_line "application-banner:" diagnostics/badging.txt
-          require_line "tamga_tv_banner" diagnostics/badging.txt
           require_line "application-icon-" diagnostics/badging.txt
-          require_line "ic_launcher" diagnostics/badging.txt
           require_line "uses-permission: name='android.permission.INTERNET'" diagnostics/badging.txt
           grep -Eq 'LEANBACK_LAUNCHER|LAUNCHER' diagnostics/manifest.txt
-          unzip -Z1 "$APK" | grep -Eq '^res/drawable-nodpi(-v[0-9]+)?/tamga_tv_banner\.(png|webp)$'
-          unzip -Z1 "$APK" | grep -Eq '^res/mipmap-(mdpi|hdpi|xhdpi|xxhdpi|xxxhdpi)(-v[0-9]+)?/ic_launcher\.(png|webp)$'
-          echo "Verified Tamga Play label, phone/TV launchers, TV banner, icon, and INTERNET permission."
+          application_line=$(grep -F "application: label='Tamga Play' " diagnostics/badging.txt)
+          icon_path=$(sed -nE "s/.* icon='([^']+)'.*/\1/p" <<< "$application_line")
+          banner_path=$(sed -nE "s/.* banner='([^']+)'.*/\1/p" <<< "$application_line")
+          test -n "$icon_path"
+          test -n "$banner_path"
+          unzip -Z1 "$APK" > diagnostics/apk-resource-paths.txt
+          grep -Fxq "$icon_path" diagnostics/apk-resource-paths.txt
+          grep -Fxq "$banner_path" diagnostics/apk-resource-paths.txt
+          echo "Verified Tamga Play label, phone/TV launchers, packaged icon ($icon_path), TV banner ($banner_path), and INTERNET permission."
           if [ "$GITHUB_REF_NAME" = "tamga-play-v1.3" ]; then
             APK_NAME=Tamga-Play-V1.3.apk
           else
