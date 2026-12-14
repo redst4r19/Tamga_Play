@@ -14,6 +14,7 @@ import '../../core/models.dart';
 import '../../core/device_profile.dart';
 import '../../core/playback_engine.dart';
 import '../../core/providers.dart';
+import '../../core/util/back_key_latch.dart';
 import '../../core/util/subtitle_captions.dart';
 import '../../core/util/text.dart';
 import '../../data/net.dart';
@@ -54,6 +55,7 @@ class _State extends ConsumerState<PlayerPage> {
   AspectMode aspect = AspectMode.fit;
   bool controls = true, buffering = false, showNext = false;
   bool _completionHandled = false;
+  final _backKeyLatch = BackKeyLatch();
   Timer? _hide;
   final _subs = <StreamSubscription<dynamic>>[];
   final _focus = FocusNode();
@@ -128,76 +130,6 @@ class _State extends ConsumerState<PlayerPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && controls) _firstControlFocus.requestFocus();
     });
-  }
-
-  Future<void> _selectEnginePreference(PlaybackEnginePreference preference) async {
-    final previous = _enginePreference;
-    _enginePreference = preference;
-    ref.read(settingsProvider).setPlaybackEngineFor(_engineScope, preference);
-    final target = choosePlaybackEngine(
-      preference: preference,
-      isAndroid: Platform.isAndroid,
-      isAndroidTv: _androidTv,
-    );
-    if (target != _engine && !await _switchEngine(target)) {
-      _enginePreference = previous;
-      ref.read(settingsProvider).setPlaybackEngineFor(_engineScope, previous);
-    }
-    if (mounted) setState(() {});
-  }
-
-  Future<bool> _switchEngine(PlaybackEngine target) async {
-    if (target == _engine) return true;
-    final previous = _engine;
-    final position = _position;
-    final wasPlaying = _usingMedia3
-        ? (_media3?.value.isPlaying ?? true)
-        : ps.player.state.playing;
-    if (_usingMedia3) {
-      await _disposeMedia3();
-    } else {
-      await ps.stop();
-    }
-    _engine = target;
-    if (mounted) setState(() => buffering = true);
-    try {
-      if (target == PlaybackEngine.media3) {
-        await _openMedia3(entry, position);
-        if (!wasPlaying) await _media3?.pause();
-      } else {
-        await _bootMpv();
-        await ps.open(entry, start: position);
-        if (!wasPlaying) await ps.player.pause();
-      }
-      if (mounted) setState(() => buffering = false);
-    } catch (error) {
-      _engine = previous;
-      var recovered = false;
-      try {
-        if (previous == PlaybackEngine.media3) {
-          await _openMedia3(entry, position);
-          if (!wasPlaying) await _media3?.pause();
-        } else {
-          await _bootMpv();
-          await ps.open(entry, start: position);
-          if (!wasPlaying) await ps.player.pause();
-        }
-        recovered = true;
-      } catch (_) {
-        // Keep the original error visible; don't hide a failed recovery.
-      }
-      if (mounted) {
-        setState(() {
-          buffering = false;
-          errorMessage = recovered
-              ? 'Motor değiştirilemedi; önceki motor sürdürüldü (${error.runtimeType}).'
-              : 'Motor değiştirilemedi ve önceki motor açılamadı (${error.runtimeType}).';
-        });
-      }
-      return false;
-    }
-    _poke();
-    return true;
   }
 
   Future<void> _bootMpv() async {
@@ -420,11 +352,18 @@ class _State extends ConsumerState<PlayerPage> {
 
   // ───────────── Klavye / kumanda ─────────────
   KeyEventResult _onKey(FocusNode node, KeyEvent e) {
-    if (e is KeyUpEvent) return KeyEventResult.ignored;
     final k = e.logicalKey;
     final live = entry.live;
+    final isBack = k == LogicalKeyboardKey.escape || k == LogicalKeyboardKey.goBack;
 
-    if (k == LogicalKeyboardKey.escape || k == LogicalKeyboardKey.goBack) {
+    if (e is KeyUpEvent) {
+      if (isBack) _backKeyLatch.release();
+      return KeyEventResult.ignored;
+    }
+    if (e is KeyRepeatEvent && isBack) return KeyEventResult.handled;
+
+    if (isBack) {
+      if (!_backKeyLatch.acceptDown()) return KeyEventResult.handled;
       if (controls) {
         _dismissControls();
       } else {
@@ -928,19 +867,6 @@ class _State extends ConsumerState<PlayerPage> {
                     ? () => _seek(_position + const Duration(seconds: 10))
                     : null,
               ),
-            _menu<PlaybackEnginePreference>(
-              Icons.settings_input_component_outlined,
-              'Oynatma motoru',
-              [
-                for (final preference in PlaybackEnginePreference.values)
-                  CheckedPopupMenuItem(
-                    value: preference,
-                    checked: preference == _enginePreference,
-                    child: Text(preference.label),
-                  ),
-              ],
-              _selectEnginePreference,
-            ),
             if (_usingMedia3)
               _menu<String>(Icons.audiotrack, 'Ses parçası', [
                 if (_media3AudioTracks.isEmpty)

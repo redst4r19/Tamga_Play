@@ -12,6 +12,7 @@ import 'package:iptv_player/core/models.dart';
 import 'package:iptv_player/core/playback_engine.dart';
 import 'package:iptv_player/core/settings.dart';
 import 'package:iptv_player/core/tamga_themes.dart';
+import 'package:iptv_player/core/util/back_key_latch.dart';
 import 'package:iptv_player/core/util/live_preview.dart';
 import 'package:iptv_player/core/util/series.dart';
 import 'package:iptv_player/core/util/subtitle_captions.dart';
@@ -23,6 +24,14 @@ import 'package:iptv_player/features/common/widgets.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 void main() {
+  test('back key latch accepts once until the physical key is released', () {
+    final latch = BackKeyLatch();
+    expect(latch.acceptDown(), isTrue);
+    expect(latch.acceptDown(), isFalse);
+    latch.release();
+    expect(latch.acceptDown(), isTrue);
+  });
+
   group('series grouping', () {
     test('groups explicit episode markers without merging unrelated names', () {
       final parsed = parseSeriesIdentity('Örnek Dizi S02E03');

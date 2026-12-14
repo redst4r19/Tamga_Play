@@ -12,6 +12,7 @@ import '../../core/device_profile.dart';
 import '../../core/models.dart';
 import '../../core/providers.dart';
 import '../../core/settings.dart';
+import '../../core/util/back_key_latch.dart';
 import '../../core/util/live_preview.dart';
 import '../../core/util/series.dart';
 import '../../data/content_repository.dart';
@@ -61,6 +62,7 @@ class _State extends ConsumerState<BrowsePage> {
   final picked = <int, MediaItem>{}; // Favoriler/Son izlenenler'de çoklu seçim
   late final Future<void> _deviceReady;
   bool _isAndroidTv = false, _previewFullscreen = false, _previewLoading = false;
+  final _previewBackKeyLatch = BackKeyLatch();
   MediaItem? _previewItem;
   String? _previewError;
   media3.VideoPlayerController? _previewController;
@@ -410,9 +412,15 @@ class _State extends ConsumerState<BrowsePage> {
   }
 
   KeyEventResult _onPreviewFullscreenKey(FocusNode _, KeyEvent event) {
-    if (event is KeyDownEvent &&
-        (event.logicalKey == LogicalKeyboardKey.escape ||
-            event.logicalKey == LogicalKeyboardKey.goBack)) {
+    final isBack = event.logicalKey == LogicalKeyboardKey.escape ||
+        event.logicalKey == LogicalKeyboardKey.goBack;
+    if (event is KeyUpEvent) {
+      if (isBack) _previewBackKeyLatch.release();
+      return KeyEventResult.ignored;
+    }
+    if (event is KeyRepeatEvent && isBack) return KeyEventResult.handled;
+    if (event is KeyDownEvent && isBack) {
+      if (!_previewBackKeyLatch.acceptDown()) return KeyEventResult.handled;
       _leavePreviewFullscreen();
       return KeyEventResult.handled;
     }
@@ -663,7 +671,7 @@ class _State extends ConsumerState<BrowsePage> {
         },
         child: _previewFullscreen
             ? Focus(
-                canRequestFocus: false,
+                autofocus: true,
                 onKeyEvent: _onPreviewFullscreenKey,
                 child: _previewFullscreenView(),
               )
