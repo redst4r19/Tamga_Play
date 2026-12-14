@@ -12,6 +12,7 @@ import '../../core/device_profile.dart';
 import '../../core/models.dart';
 import '../../core/providers.dart';
 import '../../core/settings.dart';
+import '../../core/util/live_preview.dart';
 import '../../core/util/series.dart';
 import '../../data/content_repository.dart';
 import '../../data/net.dart';
@@ -64,6 +65,8 @@ class _State extends ConsumerState<BrowsePage> {
   String? _previewError;
   media3.VideoPlayerController? _previewController;
   int _previewGeneration = 0;
+  final ScrollController _contentScroll = ScrollController(keepScrollOffset: false);
+  String? _rememberedFocusExtId;
 
   Server get server => widget.server;
   Section get section => widget.section;
@@ -71,6 +74,36 @@ class _State extends ConsumerState<BrowsePage> {
   bool get _canPick =>
       src.spec.kind == ListKind.favorites || src.spec.kind == ListKind.history;
   bool _selectionMode = false;
+
+  String get _focusScope {
+    final spec = rail[sel].spec;
+    return 'browse_${spec.serverId}_${spec.section.name}_${spec.kind.name}_${spec.categoryId ?? 0}';
+  }
+
+  void _loadFocusMemory() {
+    _rememberedFocusExtId = prefs.focusedItem(_focusScope);
+  }
+
+  void _restoreContentPosition() {
+    final offset = prefs.scrollOffset(_focusScope);
+    if (offset == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_contentScroll.hasClients) return;
+      final position = _contentScroll.position;
+      _contentScroll.jumpTo(
+        offset.clamp(0.0, position.maxScrollExtent).toDouble(),
+      );
+    });
+  }
+
+  void _rememberFocusedItem(MediaItem item) {
+    _rememberedFocusExtId = item.extId;
+    prefs.rememberPosition(
+      _focusScope,
+      itemId: item.extId,
+      offset: _contentScroll.hasClients ? _contentScroll.offset : 0,
+    );
+  }
 
   @override
   void initState() {
@@ -127,6 +160,7 @@ class _State extends ConsumerState<BrowsePage> {
       sel = math.min(sel, rail.length - 1);
     }
     src = PagedSource(repo, rail[sel].spec);
+    _loadFocusMemory();
     picked.clear();
     _selectionMode = false;
   }
@@ -143,7 +177,9 @@ class _State extends ConsumerState<BrowsePage> {
       if (c != null) prefs.write(_lastCategoryKey, c.extId);
       src = PagedSource(repo, rail[i].spec);
       picked.clear();
+      _loadFocusMemory();
     });
+    _restoreContentPosition();
   }
 
   Future<void> _open(MediaItem it, int i) async {
@@ -155,6 +191,14 @@ class _State extends ConsumerState<BrowsePage> {
       if (section == Section.live && Platform.isAndroid) {
         await _deviceReady;
         if (_isAndroidTv) {
+          if (shouldEnterLivePreviewFullscreen(
+            previewItemId: _previewItem?.id,
+            activatedItemId: it.id,
+            previewReadyOrLoading: _previewController != null || _previewLoading,
+          )) {
+            setState(() => _previewFullscreen = true);
+            return;
+          }
           await _previewLiveChannel(it);
           if (mounted && MediaQuery.sizeOf(context).width < 720) {
             setState(() => _previewFullscreen = true);
@@ -210,6 +254,7 @@ class _State extends ConsumerState<BrowsePage> {
           if (!entry.httpHeaders.keys.any((key) => key.toLowerCase() == 'user-agent'))
             'User-Agent': kUserAgent,
         },
+        viewType: media3.VideoViewType.textureView,
       );
       controller = created;
       _previewController = created;
@@ -368,10 +413,18 @@ class _State extends ConsumerState<BrowsePage> {
     if (event is KeyDownEvent &&
         (event.logicalKey == LogicalKeyboardKey.escape ||
             event.logicalKey == LogicalKeyboardKey.goBack)) {
-      setState(() => _previewFullscreen = false);
+      _leavePreviewFullscreen();
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
+  }
+
+  void _leavePreviewFullscreen() {
+    setState(() {
+      _previewFullscreen = false;
+      _rememberedFocusExtId = _previewItem?.extId;
+    });
+    _restoreContentPosition();
   }
 
   void _toggle(MediaItem it) =>
@@ -508,6 +561,8 @@ class _State extends ConsumerState<BrowsePage> {
     );
     return TamgaActionCard(
       key: ValueKey('media-${it.id}'),
+      autofocus: _rememberedFocusExtId == it.extId,
+      onFocused: () => _rememberFocusedItem(it),
       semanticLabel: '${it.name}, ${repo.isFav(it) ? 'favori' : 'favoriye eklenebilir'}',
       onActivate: () => _open(it, i),
       onLongActivate: () => _fav(it),
@@ -520,6 +575,8 @@ class _State extends ConsumerState<BrowsePage> {
     final on = picked.containsKey(it.id);
     return TamgaActionCard(
       key: ValueKey('media-${it.id}'),
+      autofocus: _rememberedFocusExtId == it.extId,
+      onFocused: () => _rememberFocusedItem(it),
       semanticLabel: '${it.name}, ${fav ? 'favori' : 'favoriye eklenebilir'}',
       onActivate: () => _open(it, i),
       onLongActivate: () => _fav(it),
@@ -560,6 +617,8 @@ class _State extends ConsumerState<BrowsePage> {
     }
     if (_isList) {
       return ListView.builder(
+        key: PageStorageKey<String>(_focusScope),
+        controller: _contentScroll,
         itemCount: src.total,
         itemExtent: 72, // sabit yükseklik: kaydırma ve yerleşim hesabı ucuz
         itemBuilder: (c, i) {
@@ -569,6 +628,8 @@ class _State extends ConsumerState<BrowsePage> {
       );
     }
     return GridView.builder(
+      key: PageStorageKey<String>(_focusScope),
+      controller: _contentScroll,
       padding: const EdgeInsets.all(8),
       gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
         maxCrossAxisExtent: 150,
@@ -597,7 +658,7 @@ class _State extends ConsumerState<BrowsePage> {
         canPop: !_previewFullscreen,
         onPopInvokedWithResult: (didPop, _) {
           if (!didPop && _previewFullscreen) {
-            setState(() => _previewFullscreen = false);
+            _leavePreviewFullscreen();
           }
         },
         child: _previewFullscreen
@@ -630,6 +691,7 @@ class _State extends ConsumerState<BrowsePage> {
     _previewGeneration++;
     final controller = _previewController;
     if (controller != null) unawaited(controller.dispose());
+    _contentScroll.dispose();
     super.dispose();
   }
 }

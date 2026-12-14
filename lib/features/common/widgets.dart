@@ -17,6 +17,7 @@ class TamgaActionCard extends StatefulWidget {
     this.autofocus = false,
     this.semanticLabel,
     this.holdDuration = const Duration(milliseconds: 700),
+    this.onFocused,
   });
 
   final Widget child;
@@ -25,6 +26,7 @@ class TamgaActionCard extends StatefulWidget {
   final bool autofocus;
   final String? semanticLabel;
   final Duration holdDuration;
+  final VoidCallback? onFocused;
 
   @override
   State<TamgaActionCard> createState() => _TamgaActionCardState();
@@ -86,11 +88,15 @@ class _TamgaActionCardState extends State<TamgaActionCard> {
           if (focused) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (mounted) {
-                unawaited(Scrollable.ensureVisible(
-                  context,
-                  alignment: .5,
-                  duration: const Duration(milliseconds: 120),
-                ));
+                unawaited(
+                  Scrollable.ensureVisible(
+                    context,
+                    alignment: .5,
+                    duration: const Duration(milliseconds: 120),
+                  ).then((_) {
+                    if (mounted) widget.onFocused?.call();
+                  }),
+                );
               }
             });
           }
