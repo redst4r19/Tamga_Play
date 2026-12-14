@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:sqlite3/sqlite3.dart';
 
 enum Section {
@@ -162,6 +164,7 @@ class MediaItem {
     this.addedTs = 0,
     this.rating = 0,
     this.playCount = 0,
+    this.httpHeaders = const {},
   });
 
   final int id, serverId, categoryId, addedTs, playCount;
@@ -169,6 +172,7 @@ class MediaItem {
   final String extId, name;
   final String? logo, streamUrl, epgId, ext;
   final double rating;
+  final Map<String, String> httpHeaders;
 
   factory MediaItem.fromRow(Row r) => MediaItem(
         id: r['id'] as int,
@@ -184,7 +188,24 @@ class MediaItem {
         addedTs: r['added_ts'] as int,
         rating: (r['rating'] as num).toDouble(),
         playCount: r['play_count'] as int,
+        httpHeaders: _decodeHeaders(r['headers_json'] as String?),
       );
+
+  static Map<String, String> _decodeHeaders(String? json) {
+    if (json == null || json.isEmpty) return const {};
+    try {
+      final decoded = jsonDecode(json);
+      if (decoded is Map<String, dynamic>) {
+        return Map.unmodifiable({
+          for (final entry in decoded.entries)
+            if (entry.value is String) entry.key: entry.value as String,
+        });
+      }
+    } on FormatException {
+      return const {};
+    }
+    return const {};
+  }
 }
 
 /// İzleme ilerlemesi anahtarı: sunucu|bölüm|içerik[|bölüm-id]

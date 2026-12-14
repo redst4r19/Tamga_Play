@@ -62,7 +62,15 @@ class ContentRepo {
 
   void deleteServer(int id) {
     db.execute('BEGIN');
-    for (final t in ['items', 'categories', 'category_prefs', 'favorites', 'history', 'epg']) {
+    for (final t in [
+      'items',
+      'categories',
+      'category_prefs',
+      'favorites',
+      'history',
+      'epg',
+      'watched_episodes',
+    ]) {
       db.execute('DELETE FROM $t WHERE server_id=?', [id]);
     }
     db.execute('DELETE FROM progress WHERE key LIKE ?', ['$id|%']);
@@ -112,6 +120,28 @@ class ContentRepo {
 
   int episodeSeason(int id) => (db.select('SELECT season_no FROM items WHERE id=?', [id]).first['season_no'] as int?) ?? 1;
   int episodeNumber(int id) => (db.select('SELECT episode_no FROM items WHERE id=?', [id]).first['episode_no'] as int?) ?? 1;
+  String? seriesKey(int id) =>
+      db.select('SELECT series_key FROM items WHERE id=?', [id]).first['series_key'] as String?;
+
+  bool isEpisodeWatched(int serverId, String seriesKey, String episodeId) =>
+      db.select(
+        'SELECT 1 FROM watched_episodes WHERE server_id=? AND series_key=? AND episode_id=?',
+        [serverId, seriesKey, episodeId],
+      ).isNotEmpty;
+
+  void markEpisodeWatched(int serverId, String seriesKey, String episodeId) =>
+      db.execute(
+        'INSERT INTO watched_episodes(server_id,series_key,episode_id,watched_ts) VALUES(?,?,?,?) '
+        'ON CONFLICT(server_id,series_key,episode_id) DO UPDATE SET watched_ts=excluded.watched_ts',
+        [serverId, seriesKey, episodeId, _now],
+      );
+
+  List<Map<String, Object?>> allWatchedEpisodes() => [
+        for (final row in db.select(
+          'SELECT server_id,series_key,episode_id,watched_ts FROM watched_episodes',
+        ))
+          Map.of(row),
+      ];
 
   List<MediaItem> seriesEpisodes(MediaItem item) {
     final info = db.select('SELECT series_key FROM items WHERE id=?', [item.id]);

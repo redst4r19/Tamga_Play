@@ -44,6 +44,36 @@ class AppDb {
       db.execute('CREATE INDEX ix_series_group ON items(server_id,section,category_id,series_key)');
       db.execute('PRAGMA user_version=2');
     }
+    if (v < 3) {
+      db.execute('BEGIN');
+      try {
+        db.execute('ALTER TABLE items ADD COLUMN headers_json TEXT');
+        db.execute('PRAGMA user_version=3');
+        db.execute('COMMIT');
+      } catch (_) {
+        db.execute('ROLLBACK');
+        rethrow;
+      }
+    }
+    if (v < 4) {
+      db.execute('BEGIN');
+      try {
+        db.execute('''
+          CREATE TABLE watched_episodes(
+            server_id INTEGER NOT NULL,
+            series_key TEXT NOT NULL,
+            episode_id TEXT NOT NULL,
+            watched_ts INTEGER NOT NULL,
+            PRIMARY KEY(server_id,series_key,episode_id)
+          )
+        ''');
+        db.execute('PRAGMA user_version=4');
+        db.execute('COMMIT');
+      } catch (_) {
+        db.execute('ROLLBACK');
+        rethrow;
+      }
+    }
     final rows = db.select("SELECT id,name FROM items WHERE section='series' AND series_key IS NULL AND stream_url IS NOT NULL");
     final stmt = db.prepare('UPDATE items SET series_key=?,season_no=?,episode_no=? WHERE id=?');
     try {

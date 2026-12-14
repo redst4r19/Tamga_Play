@@ -5,6 +5,7 @@ import 'package:crypto/crypto.dart';
 import 'package:sqlite3/sqlite3.dart' show Database;
 
 import 'models.dart';
+import 'playback_engine.dart';
 
 /// Anahtar/değer ayarlar (SQLite `settings` tablosu).
 class SettingsStore {
@@ -26,6 +27,11 @@ class SettingsStore {
   QualityProfile get quality => QualityProfile.values.firstWhere(
       (e) => e.name == read('quality'), orElse: () => QualityProfile.balanced);
   set quality(QualityProfile v) => write('quality', v.name);
+
+  PlaybackEnginePreference get playbackEngine =>
+      PlaybackEnginePreference.parse(read('playback_engine'));
+  set playbackEngine(PlaybackEnginePreference value) =>
+      write('playback_engine', value.name);
 
   /// Canlı yayın URL biçimi: 'ts' (daha uyumlu/hafif) veya 'm3u8'.
   String get liveFormat => read('live_format') ?? 'ts';

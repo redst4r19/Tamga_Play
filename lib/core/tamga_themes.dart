@@ -6,16 +6,16 @@ class TamgaPalette {
   final bool light;
 }
 const tamgaPalettes = <TamgaPalette>[
-  TamgaPalette('Midnight', Color(0xFF101820), Color(0xFF22D3EE)),
-  TamgaPalette('Ocean Blue', Color(0xFF102438), Color(0xFF38BDF8)),
-  TamgaPalette('Forest', Color(0xFF14251F), Color(0xFF6EE7B7)),
-  TamgaPalette('Royal Purple', Color(0xFF21182F), Color(0xFFC4B5FD)),
-  TamgaPalette('Graphite', Color(0xFF202124), Color(0xFFD1D5DB)),
-  TamgaPalette('Bordeaux', Color(0xFF29191F), Color(0xFFFDA4AF)),
-  TamgaPalette('Bronze', Color(0xFF29231C), Color(0xFFD6AD72)),
-  TamgaPalette('Nordic', Color(0xFFE9EEF2), Color(0xFF2563EB), light: true),
-  TamgaPalette('Deep Teal', Color(0xFF102B2B), Color(0xFF5EEAD4)),
-  TamgaPalette('AMOLED Black', Color(0xFF000000), Color(0xFF60A5FA)),
+  TamgaPalette('Tamga Signature', Color(0xFF101820), Color(0xFF22D3EE)),
+  TamgaPalette('Obsidian', Color(0xFF08090C), Color(0xFFB4BCC8)),
+  TamgaPalette('Arctic Blue', Color(0xFF102438), Color(0xFF38BDF8)),
+  TamgaPalette('Emerald', Color(0xFF14251F), Color(0xFF6EE7B7)),
+  TamgaPalette('Royal Night', Color(0xFF21182F), Color(0xFFC4B5FD)),
+  TamgaPalette('Graphite Pro', Color(0xFF202124), Color(0xFFD1D5DB)),
+  TamgaPalette('Copper', Color(0xFF29231C), Color(0xFFD6AD72)),
+  TamgaPalette('Nordic Light', Color(0xFFE9EEF2), Color(0xFF2563EB), light: true),
+  TamgaPalette('Ocean Depth', Color(0xFF102B2B), Color(0xFF5EEAD4)),
+  TamgaPalette('Cinema Red', Color(0xFF230D12), Color(0xFFFF5364)),
 ];
 final tamgaThemeIndex = ValueNotifier<int>(0);
 ThemeData tamgaTheme(int index) {

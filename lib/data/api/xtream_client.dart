@@ -18,13 +18,58 @@ class XtreamCategory {
   final String id, name;
 }
 
+class XtreamAccountStatus {
+  const XtreamAccountStatus({this.expirationDate});
+
+  final DateTime? expirationDate;
+
+  int? remainingDays(DateTime now) {
+    final expiry = expirationDate?.toLocal();
+    if (expiry == null) return null;
+    final today = DateTime(now.year, now.month, now.day);
+    final expiryDay = DateTime(expiry.year, expiry.month, expiry.day);
+    return expiryDay.difference(today).inDays;
+  }
+
+  String summary(DateTime now) {
+    final expiry = expirationDate?.toLocal();
+    if (expiry == null) return 'Abonelik bitişi: Bilinmiyor';
+    final date = '${expiry.year.toString().padLeft(4, '0')}-'
+        '${expiry.month.toString().padLeft(2, '0')}-'
+        '${expiry.day.toString().padLeft(2, '0')}';
+    final days = remainingDays(now)!;
+    if (days < 0) return 'Bitiş tarihi: $date (süresi dolmuş)';
+    return 'Bitiş tarihi: $date • $days gün kaldı';
+  }
+
+  static XtreamAccountStatus fromUserInfo(Map<dynamic, dynamic> info) {
+    final raw = info['exp_date'];
+    DateTime? expirationDate;
+    if (raw is num) {
+      if (raw > 0) expirationDate = DateTime.fromMillisecondsSinceEpoch(raw.toInt() * 1000);
+    } else if (raw != null) {
+      final value = '$raw'.trim();
+      final epoch = int.tryParse(value);
+      if (epoch != null && epoch > 0) {
+        expirationDate = DateTime.fromMillisecondsSinceEpoch(epoch * 1000);
+      } else {
+        expirationDate = DateTime.tryParse(value);
+      }
+    }
+    return XtreamAccountStatus(expirationDate: expirationDate);
+  }
+}
+
 /// Xtream Codes `player_api.php` istemcisi.
 class XtreamClient {
-  XtreamClient(String baseUrl, this.user, this.pass) : base = _normalize(baseUrl);
+  XtreamClient(String baseUrl, this.user, this.pass, {http.Client? client})
+      : base = _normalize(baseUrl),
+        _client = client;
   factory XtreamClient.of(Server s) =>
       XtreamClient(s.url ?? '', s.username ?? '', s.password ?? '');
 
   final String base, user, pass;
+  final http.Client? _client;
 
   static String _normalize(String u) {
     var s = u.trim();
@@ -38,18 +83,18 @@ class XtreamClient {
         .replace(queryParameters: {'username': user, 'password': pass, ...q});
     final http.Response r;
     try {
-      r = await http
-          .get(uri, headers: {'User-Agent': kUserAgent})
+      r = await (_client?.get(uri, headers: {'User-Agent': kUserAgent}) ??
+              http.get(uri, headers: {'User-Agent': kUserAgent}))
           .timeout(const Duration(seconds: 90));
-    } catch (e) {
-      throw XtreamException('Sunucuya ulaşılamadı: $e');
+    } catch (_) {
+      throw XtreamException('Sunucuya ulaşılamadı. Ağ bağlantısını ve adresi kontrol edin.');
     }
     if (r.statusCode != 200) throw XtreamException('Sunucu HTTP ${r.statusCode} döndürdü.');
     return jsonDecode(utf8.decode(r.bodyBytes, allowMalformed: true));
   }
 
   /// Kullanıcı adı/şifre doğrulaması.
-  Future<void> authenticate() async {
+  Future<XtreamAccountStatus> authenticate() async {
     final j = await _get({});
     final ui = j is Map ? j['user_info'] : null;
     if (ui is! Map || '${ui['auth']}' != '1') {
@@ -58,6 +103,7 @@ class XtreamClient {
     if ('${ui['status']}'.toLowerCase() == 'expired') {
       throw XtreamException('Abonelik süresi dolmuş.');
     }
+    return XtreamAccountStatus.fromUserInfo(ui);
   }
 
   static const _actions = {

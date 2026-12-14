@@ -1,0 +1,253 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:iptv_player/core/db/app_database.dart';
+import 'package:iptv_player/core/models.dart';
+import 'package:iptv_player/core/playback_engine.dart';
+import 'package:iptv_player/core/settings.dart';
+import 'package:iptv_player/core/tamga_themes.dart';
+import 'package:iptv_player/core/util/series.dart';
+import 'package:iptv_player/data/api/xtream_client.dart';
+import 'package:iptv_player/data/catalog_writer.dart';
+import 'package:iptv_player/data/content_repository.dart';
+import 'package:iptv_player/data/parsers/m3u_parser.dart';
+import 'package:sqlite3/sqlite3.dart';
+
+void main() {
+  group('series grouping', () {
+    test('groups explicit episode markers without merging unrelated names', () {
+      final parsed = parseSeriesIdentity('Örnek Dizi S02E03');
+      expect(parsed, isNotNull);
+      expect(parsed!.season, 2);
+      expect(parsed.episode, 3);
+      expect(parseSeriesIdentity('Örnek Dizi - özel bölüm'), isNull);
+    });
+  });
+
+  test('M3U parser retains allowlisted request headers and rejects injection', () async {
+    final parser = M3uParser();
+    final entries = await parser.parse(Stream<String>.fromIterable([
+      '#EXTM3U',
+      '#EXTINF:-1 group-title="Haber",Haberler',
+      '#EXTVLCOPT:http-user-agent=Tamga Test',
+      '#EXTVLCOPT:http-referrer=https://example.test/',
+      '#EXTVLCOPT:http-authorization=Bearer sample-token',
+      '#EXTVLCOPT:http-cookie=session=sample',
+      '#EXTVLCOPT:http-origin=https://example.test',
+      '#EXTVLCOPT:http-user-agent=bad\r\nInjected: yes',
+      '#EXTVLCOPT:network-caching=1000',
+      'https://example.test/live.m3u8',
+      '#EXTINF:-1,Sonraki',
+      'https://example.test/next.ts',
+    ])).toList();
+
+    expect(entries, hasLength(2));
+    expect(entries.first.httpHeaders, {
+      'User-Agent': 'Tamga Test',
+      'Referer': 'https://example.test/',
+      'Authorization': 'Bearer sample-token',
+      'Cookie': 'session=sample',
+      'Origin': 'https://example.test',
+    });
+    expect(entries.last.httpHeaders, isEmpty);
+  });
+
+  test('Xtream series parser handles grouped seasons and metadata', () async {
+    final client = MockClient((request) async => http.Response(
+          jsonEncode({
+            'info': {'cover': 'poster.jpg', 'plot': 'Özet'},
+            'episodes': {
+              '2': [
+                {
+                  'id': 42,
+                  'episode_num': 1,
+                  'title': 'İkinci sezon',
+                  'container_extension': 'mkv',
+                  'info': {'duration_secs': 1800}
+                }
+              ]
+            }
+          }),
+          200,
+        ));
+    try {
+      final (detail, episodes) =
+          await XtreamClient('https://example.test', 'user', 'pass', client: client)
+              .seriesInfo('7');
+      expect(detail.poster, 'poster.jpg');
+      expect(episodes, hasLength(1));
+      expect(episodes.single.season, 2);
+      expect(episodes.single.extId, '42');
+      expect(episodes.single.durationSecs, 1800);
+    } finally {
+      client.close();
+    }
+  });
+
+  test('Xtream expiration reports exact date, remaining days, or unknown', () {
+    final now = DateTime(2026, 12, 14, 23);
+    final expiry = DateTime(2026, 12, 16, 8);
+    final status = XtreamAccountStatus.fromUserInfo({
+      'exp_date': expiry.millisecondsSinceEpoch ~/ 1000,
+    });
+    expect(status.remainingDays(now), 2);
+    expect(status.summary(now), contains('2026-12-16'));
+    expect(status.summary(now), contains('2 gün kaldı'));
+    expect(
+      XtreamAccountStatus.fromUserInfo({'exp_date': '0'}).summary(now),
+      'Abonelik bitişi: Bilinmiyor',
+    );
+  });
+
+  test('Media3 auto preference favors directional Android TV only', () {
+    expect(
+      choosePlaybackEngine(
+        preference: PlaybackEnginePreference.auto,
+        isAndroid: true,
+        directionalNavigation: true,
+      ),
+      PlaybackEngine.media3,
+    );
+    expect(
+      choosePlaybackEngine(
+        preference: PlaybackEnginePreference.auto,
+        isAndroid: true,
+        directionalNavigation: false,
+      ),
+      PlaybackEngine.libmpv,
+    );
+    expect(
+      choosePlaybackEngine(
+        preference: PlaybackEnginePreference.media3,
+        isAndroid: false,
+        directionalNavigation: true,
+      ),
+      PlaybackEngine.libmpv,
+    );
+  });
+
+  test('theme names and selected engine preference persist in SQLite', () {
+    final appDb = AppDb.openAt(':memory:');
+    try {
+      final settings = SettingsStore(appDb.db);
+      expect(tamgaPalettes.map((palette) => palette.name).toList(), [
+        'Tamga Signature',
+        'Obsidian',
+        'Arctic Blue',
+        'Emerald',
+        'Royal Night',
+        'Graphite Pro',
+        'Copper',
+        'Nordic Light',
+        'Ocean Depth',
+        'Cinema Red',
+      ]);
+      settings.write('theme_index', '9');
+      settings.playbackEngine = PlaybackEnginePreference.media3;
+      expect(settings.read('theme_index'), '9');
+      expect(settings.playbackEngine, PlaybackEnginePreference.media3);
+    } finally {
+      appDb.db.dispose();
+    }
+  });
+
+  test('favorites and history persist without replacing item records', () {
+    final appDb = AppDb.openAt(':memory:');
+    try {
+      final repo = ContentRepo(appDb.db);
+      appDb.db.execute(
+        "INSERT INTO servers(name,type) VALUES('Test','m3uUrl')",
+      );
+      appDb.db.execute(
+        "INSERT INTO categories(server_id,section,ext_id,name) VALUES(1,'movie','c','Movies')",
+      );
+      appDb.db.execute(
+        "INSERT INTO items(server_id,section,ext_id,category_id,name,name_norm) "
+        "VALUES(1,'movie','film-1',1,'Film','film')",
+      );
+      final item = MediaItem(
+        id: 1,
+        serverId: 1,
+        section: Section.movie,
+        extId: 'film-1',
+        categoryId: 1,
+        name: 'Film',
+      );
+
+      expect(repo.toggleFav(item), isTrue);
+      expect(repo.isFav(item), isTrue);
+      repo.addHistory(item);
+      expect(appDb.db.select('SELECT COUNT(*) FROM history').single.columnAt(0), 1);
+      expect(appDb.db.select('SELECT COUNT(*) FROM items').single.columnAt(0), 1);
+      repo.markEpisodeWatched(1, 'series-1', 'episode-1');
+      expect(repo.isEpisodeWatched(1, 'series-1', 'episode-1'), isTrue);
+    } finally {
+      appDb.db.dispose();
+    }
+  });
+
+  test('catalog writer persists M3U headers for playback', () {
+    final appDb = AppDb.openAt(':memory:');
+    try {
+      appDb.db.execute(
+        "INSERT INTO servers(name,type) VALUES('Test','m3uUrl')",
+      );
+      final writer = CatalogWriter(appDb.db, 1);
+      final categoryId = writer.category(Section.live, 'news', 'News');
+      writer.item(
+        Section.live,
+        categoryId,
+        'channel-1',
+        'News',
+        url: 'https://example.test/live.m3u8',
+        httpHeaders: const {'Referer': 'https://example.test/'},
+      );
+      writer.dispose();
+      final row = appDb.db.select('SELECT * FROM items').single;
+      expect(MediaItem.fromRow(row).httpHeaders, {'Referer': 'https://example.test/'});
+    } finally {
+      appDb.db.dispose();
+    }
+  });
+
+  test('version 2 database migration keeps items and adds headers and watch tables', () {
+    final directory = Directory.systemTemp.createTempSync('tamga-db-migration-');
+    final path = '${directory.path}/v2.db';
+    final oldDb = sqlite3.open(path);
+    oldDb.execute('''
+      CREATE TABLE items(
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL,
+        section TEXT NOT NULL,
+        series_key TEXT,
+        stream_url TEXT
+      );
+      INSERT INTO items(id,name,section,series_key,stream_url)
+        VALUES(1,'Film','movie',NULL,'https://example.test/movie.mp4');
+      PRAGMA user_version=2;
+    ''');
+    oldDb.dispose();
+
+    final upgraded = AppDb.openAt(path);
+    try {
+      expect(upgraded.db.select('PRAGMA user_version').single.columnAt(0), 4);
+      expect(upgraded.db.select('SELECT name FROM items WHERE id=1').single['name'], 'Film');
+      expect(
+        upgraded.db.select('PRAGMA table_info(items)').map((row) => row['name']),
+        contains('headers_json'),
+      );
+      expect(
+        upgraded.db
+            .select("SELECT name FROM sqlite_master WHERE type='table'")
+            .map((row) => row['name']),
+        contains('watched_episodes'),
+      );
+    } finally {
+      upgraded.db.dispose();
+      directory.deleteSync(recursive: true);
+    }
+  });
+}

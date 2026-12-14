@@ -29,6 +29,7 @@ class _State extends ConsumerState<ServerFormPage> {
   late final user = TextEditingController(text: widget.server?.username);
   late final pass = TextEditingController(text: widget.server?.password);
   String? pickedPath, error;
+  XtreamAccountStatus? accountStatus;
   bool busy = false;
 
   @override
@@ -73,7 +74,7 @@ class _State extends ConsumerState<ServerFormPage> {
           if (url.text.trim().isEmpty || user.text.isEmpty) {
             throw Exception('Sunucu adresi ve kullanıcı adı gerekli.');
           }
-          await XtreamClient(url.text, user.text, pass.text).authenticate();
+          accountStatus = await XtreamClient(url.text, user.text, pass.text).authenticate();
         case SourceType.m3uUrl:
           if (!url.text.trim().startsWith('http')) {
             throw Exception('http:// veya https:// ile başlayan bir adres girin.');
@@ -105,6 +106,20 @@ class _State extends ConsumerState<ServerFormPage> {
       setState(() => error = e.message);
     } catch (e) {
       setState(() => error = '$e'.replaceFirst('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> _checkXtreamStatus() async {
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      accountStatus = await XtreamClient(url.text, user.text, pass.text).authenticate();
+    } catch (e) {
+      error = '$e'.replaceFirst('Exception: ', '');
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -185,6 +200,18 @@ class _State extends ConsumerState<ServerFormPage> {
         if (type == SourceType.xtream) ...[
           _entry(user, 'Kullanıcı adı'),
           _entry(pass, 'Şifre', secret: true),
+          OutlinedButton.icon(
+            onPressed: busy || url.text.trim().isEmpty || user.text.isEmpty
+                ? null
+                : _checkXtreamStatus,
+            icon: const Icon(Icons.verified_outlined),
+            label: const Text('Aboneliği denetle'),
+          ),
+          if (accountStatus != null)
+            ListTile(
+              leading: const Icon(Icons.event_available_outlined),
+              title: Text(accountStatus!.summary(DateTime.now())),
+            ),
         ],
         if (type == SourceType.m3uFile)
           ListTile(

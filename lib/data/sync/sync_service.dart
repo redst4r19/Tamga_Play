@@ -84,7 +84,8 @@ Future<String?> _m3u(Server s, CatalogWriter w) async {
     final group = e.group.isEmpty ? 'Diğer' : e.group;
     final cat = w.category(sec, group, group, icon: e.groupLogo);
     w.item(sec, cat, fnv1a(e.url), e.name,
-        logo: e.logo, url: e.url, epgId: e.tvgId, added: added);
+        logo: e.logo, url: e.url, epgId: e.tvgId, added: added,
+        httpHeaders: e.httpHeaders);
   }
   return parser.epgUrl;
 }

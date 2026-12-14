@@ -11,10 +11,13 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../../core/models.dart';
+import '../../core/playback_engine.dart';
 import '../../core/providers.dart';
 import '../../core/util/text.dart';
+import '../../data/net.dart';
 import 'play_queue.dart';
 import 'player_service.dart';
+import 'package:video_player/video_player.dart' as media3;
 
 /// Tam ekran oynatıcı. Fare/dokunmatik, klavye ve TV kumandası (D-Pad) ile kullanılır.
 ///
@@ -33,12 +36,19 @@ class PlayerPage extends ConsumerStatefulWidget {
 class _State extends ConsumerState<PlayerPage> {
   late final repo = ref.read(repoProvider);
   late final PlayerService ps;
+  late final PlaybackEnginePreference _enginePreference;
+  late PlaybackEngine _engine;
+  media3.VideoPlayerController? _media3;
+  List<media3.VideoAudioTrack> _media3AudioTracks = [];
+  bool _mpvInitialized = false, _fallbackInProgress = false;
+  String? errorMessage;
   late int index = widget.index;
   late PlayEntry entry = widget.queue.entryAt(widget.index);
   late SubStyle sub = ref.read(settingsProvider).subStyle;
 
   AspectMode aspect = AspectMode.fit;
   bool controls = true, buffering = false, showNext = false;
+  bool _completionHandled = false;
   Timer? _hide;
   final _subs = <StreamSubscription<dynamic>>[];
   final _focus = FocusNode();
@@ -47,6 +57,13 @@ class _State extends ConsumerState<PlayerPage> {
 
   bool get _hasNext => index + 1 < widget.queue.length;
   bool get _mobile => Platform.isAndroid || Platform.isIOS;
+  bool get _usingMedia3 => _engine == PlaybackEngine.media3;
+  Duration get _position =>
+      _usingMedia3 ? (_media3?.value.position ?? Duration.zero) : ps.player.state.position;
+  Duration get _duration =>
+      _usingMedia3 ? (_media3?.value.duration ?? Duration.zero) : ps.player.state.duration;
+  double get _volume =>
+      _usingMedia3 ? ((_media3?.value.volume ?? 1) * 100) : ps.player.state.volume;
 
   @override
   void initState() {
@@ -54,6 +71,8 @@ class _State extends ConsumerState<PlayerPage> {
     if (_mobile) SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     WakelockPlus.enable();
     final settings = ref.read(settingsProvider);
+    _enginePreference = settings.playbackEngine;
+    _engine = PlaybackEngine.libmpv;
     final decoderName = settings.read('video_decoder_mode');
     final decoder = VideoDecoderMode.values.firstWhere(
       (m) => m.name == decoderName,
@@ -67,27 +86,195 @@ class _State extends ConsumerState<PlayerPage> {
   }
 
   Future<void> _boot() async {
+    _engine = choosePlaybackEngine(
+      preference: _enginePreference,
+      isAndroid: Platform.isAndroid,
+      directionalNavigation:
+          MediaQuery.navigationModeOf(context) == NavigationMode.directional,
+    );
+    if (_usingMedia3) {
+      try {
+        await _openMedia3(entry, widget.start);
+      } catch (_) {
+        await _disposeMedia3();
+        if (_enginePreference != PlaybackEnginePreference.auto) {
+          if (mounted) setState(() => errorMessage = 'Media3 başlatılamadı.');
+          return;
+        }
+        _engine = PlaybackEngine.libmpv;
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Media3 başlatılamadı; libmpv kullanılıyor.')),
+          );
+        }
+        await _bootMpv();
+        await ps.open(entry, start: widget.start);
+      }
+    } else {
+      await _bootMpv();
+      await ps.open(entry, start: widget.start);
+    }
+    _poke();
+  }
+
+  Future<void> _bootMpv() async {
+    if (_mpvInitialized) return;
     await ps.init();
+    _mpvInitialized = true;
     _subs.addAll([
       ps.player.stream.buffering.listen((b) {
         if (mounted) setState(() => buffering = b);
       }),
       ps.player.stream.position.listen(_onPosition),
       ps.player.stream.completed.listen((done) {
-        if (done && !entry.live && _hasNext) _go(index + 1);
+        if (done && !entry.live && !_completionHandled) {
+          _completionHandled = true;
+          _markEpisodeWatched();
+          if (_hasNext) _go(index + 1);
+        }
       }),
     ]);
-    await _start(widget.index, widget.start);
-    _poke();
   }
 
   Future<void> _start(int i, Duration? start) async {
     index = i;
     entry = widget.queue.entryAt(i);
+    _completionHandled = false;
+    errorMessage = null;
     showNext = false;
     if (entry.item != null) repo.addHistory(entry.item!, epTitle: entry.epTitle);
     if (mounted) setState(() {});
-    await ps.open(entry, start: start);
+    if (_usingMedia3) {
+      try {
+        await _openMedia3(entry, start);
+      } catch (_) {
+        if (_enginePreference == PlaybackEnginePreference.auto) {
+          await _fallbackToMpv(start);
+        } else if (mounted) {
+          setState(() => errorMessage = 'Media3 bu kaynağı oynatamadı.');
+        }
+      }
+    } else {
+      await ps.open(entry, start: start);
+    }
+  }
+
+  Future<void> _openMedia3(PlayEntry e, Duration? start) async {
+    await _disposeMedia3();
+    final controller = media3.VideoPlayerController.networkUrl(
+      Uri.parse(e.url),
+      httpHeaders: {
+        ...e.httpHeaders,
+        if (!e.httpHeaders.keys.any((key) => key.toLowerCase() == 'user-agent'))
+          'User-Agent': kUserAgent,
+      },
+    );
+    _media3 = controller;
+    await controller.initialize();
+    controller.addListener(_onMedia3Changed);
+    if (start != null) await controller.seekTo(start);
+    if (controller.isAudioTrackSupportAvailable()) {
+      _media3AudioTracks = await controller.getAudioTracks();
+    }
+    await controller.play();
+    if (mounted) setState(() {
+      buffering = controller.value.isBuffering;
+      errorMessage = null;
+    });
+  }
+
+  void _onMedia3Changed() {
+    final controller = _media3;
+    if (controller == null || !mounted) return;
+    final value = controller.value;
+    if (value.hasError &&
+        _enginePreference == PlaybackEnginePreference.auto &&
+        !_fallbackInProgress) {
+      _fallbackToMpv(value.position);
+      return;
+    }
+    if (value.hasError && errorMessage == null) {
+      setState(() => errorMessage = 'Media3 bu kaynağı oynatamadı.');
+    }
+    if (value.isCompleted && !entry.live && !_completionHandled) {
+      _completionHandled = true;
+      _markEpisodeWatched();
+      if (_hasNext) _go(index + 1);
+    }
+    if (value.position > Duration.zero) _onPosition(value.position);
+    if (buffering != value.isBuffering) {
+      setState(() => buffering = value.isBuffering);
+    }
+  }
+
+  Future<void> _fallbackToMpv(Duration? start) async {
+    if (_fallbackInProgress) return;
+    _fallbackInProgress = true;
+    await _disposeMedia3();
+    _engine = PlaybackEngine.libmpv;
+    if (mounted) {
+      setState(() {});
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Media3 oynatma hatası; libmpv deneniyor.')),
+      );
+    }
+    try {
+      await _bootMpv();
+      await ps.open(entry, start: start);
+    } finally {
+      _fallbackInProgress = false;
+    }
+  }
+
+  Future<void> _disposeMedia3() async {
+    final controller = _media3;
+    _media3 = null;
+    _media3AudioTracks = [];
+    if (controller != null) {
+      controller.removeListener(_onMedia3Changed);
+      await controller.dispose();
+    }
+  }
+
+  void _markEpisodeWatched() {
+    final seriesKey = entry.seriesKey;
+    final episodeId = entry.episodeId;
+    final item = entry.item;
+    if (seriesKey != null && episodeId != null && item != null) {
+      repo.markEpisodeWatched(item.serverId, seriesKey, episodeId);
+    }
+  }
+
+  Future<void> _togglePlayback() async {
+    if (_usingMedia3) {
+      final controller = _media3;
+      if (controller == null) return;
+      if (controller.value.isPlaying) {
+        await controller.pause();
+      } else {
+        await controller.play();
+      }
+    } else {
+      ps.player.playOrPause();
+    }
+  }
+
+  Future<void> _seek(Duration position) async {
+    final target = position < Duration.zero ? Duration.zero : position;
+    if (_usingMedia3) {
+      await _media3?.seekTo(target);
+    } else {
+      await ps.player.seek(target);
+    }
+  }
+
+  Future<void> _changeVolume(double delta) async {
+    final volume = (_volume + delta).clamp(0, 100).toDouble();
+    if (_usingMedia3) {
+      await _media3?.setVolume(volume / 100);
+    } else {
+      await ps.player.setVolume(volume);
+    }
   }
 
   void _go(int i) {
@@ -99,12 +286,12 @@ class _State extends ConsumerState<PlayerPage> {
 
   void _saveProgress({bool force = false}) {
     final key = entry.progressKey;
-    final dur = ps.player.state.duration;
+    final dur = _duration;
     if (key == null || dur <= Duration.zero) return;
     final now = DateTime.now().millisecondsSinceEpoch;
     if (!force && now - _lastSave < 10000) return; // en çok 10 sn'de bir yaz
     _lastSave = now;
-    final pos = ps.player.state.position;
+    final pos = _position;
     if (pos.inMilliseconds > dur.inMilliseconds * 0.95) {
       repo.clearProgress(key); // izlenmiş say
     } else {
@@ -115,7 +302,7 @@ class _State extends ConsumerState<PlayerPage> {
   void _onPosition(Duration pos) {
     if (entry.live) return;
     _saveProgress();
-    final dur = ps.player.state.duration;
+    final dur = _duration;
     final near = _hasNext && dur > Duration.zero && dur - pos < const Duration(seconds: 40);
     if (near != showNext && mounted) setState(() => showNext = near);
   }
@@ -135,18 +322,16 @@ class _State extends ConsumerState<PlayerPage> {
     final live = entry.live;
 
     void seek(int secs) {
-      final t = ps.player.state.position + Duration(seconds: secs);
-      ps.player.seek(t < Duration.zero ? Duration.zero : t);
+      _seek(_position + Duration(seconds: secs));
     }
 
-    void volume(double d) =>
-        ps.player.setVolume((ps.player.state.volume + d).clamp(0, 100).toDouble());
+    void volume(double d) => _changeVolume(d);
 
     if (k == LogicalKeyboardKey.space ||
         k == LogicalKeyboardKey.enter ||
         k == LogicalKeyboardKey.select ||
         k == LogicalKeyboardKey.mediaPlayPause) {
-      ps.player.playOrPause();
+      _togglePlayback();
     } else if (k == LogicalKeyboardKey.arrowLeft || k == LogicalKeyboardKey.mediaRewind) {
       if (!live) seek(-10);
     } else if (k == LogicalKeyboardKey.arrowRight || k == LogicalKeyboardKey.mediaFastForward) {
@@ -160,12 +345,12 @@ class _State extends ConsumerState<PlayerPage> {
     } else if (k == LogicalKeyboardKey.pageDown || k == LogicalKeyboardKey.channelDown) {
       _go(index - 1);
     } else if (k == LogicalKeyboardKey.keyM) {
-      final v = ps.player.state.volume;
+      final v = _volume;
       if (v > 0) {
         _preMute = v;
-        ps.player.setVolume(0);
+        _changeVolume(-v);
       } else {
-        ps.player.setVolume(_preMute);
+        _changeVolume(_preMute - v);
       }
     } else if (k == LogicalKeyboardKey.escape || k == LogicalKeyboardKey.goBack) {
       Navigator.maybePop(context);
@@ -178,6 +363,18 @@ class _State extends ConsumerState<PlayerPage> {
 
   // ───────────── Video + en-boy oranı ─────────────
   Widget _video() {
+    final media3Controller = _media3;
+    if (_usingMedia3 && media3Controller == null) return const SizedBox.expand();
+    if (_usingMedia3) {
+      final controller = media3Controller!;
+      final ratio = controller.value.aspectRatio;
+      return Center(
+        child: AspectRatio(
+          aspectRatio: ratio > 0 ? ratio : 16 / 9,
+          child: media3.VideoPlayer(controller),
+        ),
+      );
+    }
     final c = ps.controller;
     final cfg = SubtitleViewConfiguration(
       style: TextStyle(
@@ -242,6 +439,16 @@ class _State extends ConsumerState<PlayerPage> {
           child: Stack(fit: StackFit.expand, children: [
             _video(),
             if (buffering) const Center(child: CircularProgressIndicator()),
+            if (errorMessage != null)
+              Center(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(8)),
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Text(errorMessage!, style: const TextStyle(color: Colors.white)),
+                  ),
+                ),
+              ),
             if (controls) _overlay(),
           ]),
         ),
@@ -261,6 +468,80 @@ class _State extends ConsumerState<PlayerPage> {
     return parts.isEmpty ? 'Parça $id' : parts.join(' • ');
   }
 
+  String _media3TrackName(media3.VideoAudioTrack track) {
+    final parts = [
+      if (track.label?.isNotEmpty ?? false) track.label!,
+      if (track.language?.isNotEmpty ?? false) track.language!,
+    ];
+    return parts.isEmpty ? 'Ses parçası' : parts.join(' • ');
+  }
+
+  Future<void> _onMedia3SubMenu(String value) async {
+    final controller = _media3;
+    if (controller == null) return;
+    if (value == 'clear') {
+      await controller.setClosedCaptionFile(null);
+      return;
+    }
+    final picked = await FilePicker.platform.pickFiles(type: FileType.any);
+    final path = picked?.files.single.path;
+    if (path == null) return;
+    final lowerPath = path.toLowerCase();
+    final contents = await File(path).readAsString();
+    final media3.ClosedCaptionFile captionFile;
+    if (lowerPath.endsWith('.srt')) {
+      captionFile = media3.SubRipCaptionFile(contents);
+    } else if (lowerPath.endsWith('.vtt')) {
+      captionFile = media3.WebVTTCaptionFile(contents);
+    } else {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Yalnızca SRT veya WebVTT altyazısı desteklenir.')),
+        );
+      }
+      return;
+    }
+    await controller.setClosedCaptionFile(Future.value(captionFile));
+  }
+
+  Future<void> _showDiagnostics() async {
+    final controller = _media3;
+    final size = _usingMedia3
+        ? controller?.value.size
+        : Size(
+            (ps.player.state.width ?? 0).toDouble(),
+            (ps.player.state.height ?? 0).toDouble(),
+          );
+    final resolution = size == null || size.isEmpty
+        ? 'Bilinmiyor'
+        : '${size.width.round()} × ${size.height.round()}';
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Oynatma bilgisi'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Motor: ${_usingMedia3 ? 'Media3' : 'libmpv'}'),
+            Text('Çözünürlük: $resolution'),
+            Text('Süre: ${_duration > Duration.zero ? fmtDuration(_duration) : 'Bilinmiyor'}'),
+            Text('Konum: ${fmtDuration(_position)}'),
+            Text('Arabelleğe alma: ${buffering ? 'Evet' : 'Hayır'}'),
+            Text('Ağ hızı: Bilinmiyor'),
+            if (errorMessage != null) Text('Durum: $errorMessage'),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Kapat'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _menu<T>(IconData icon, String tip, List<PopupMenuEntry<T>> items, void Function(T) onSel) =>
       PopupMenuButton<T>(
         tooltip: tip,
@@ -275,7 +556,7 @@ class _State extends ConsumerState<PlayerPage> {
   Widget _overlay() {
     final live = entry.live;
     final title = entry.epTitle != null ? '${entry.title} — ${entry.epTitle}' : entry.title;
-    final tracks = ps.player.state.tracks;
+    final tracks = _usingMedia3 ? null : ps.player.state.tracks;
 
     final top = Container(
       decoration: const BoxDecoration(
@@ -288,23 +569,49 @@ class _State extends ConsumerState<PlayerPage> {
           const BackButton(color: Colors.white),
           Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
               style: const TextStyle(color: Colors.white, fontSize: 16))),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: Text(_usingMedia3 ? 'Media3' : 'libmpv • ${ps.videoDecoder.label}',
+                style: const TextStyle(color: Colors.white70, fontSize: 12)),
+          ),
+          IconButton(
+            tooltip: 'Oynatma bilgisi',
+            icon: const Icon(Icons.info_outline, color: Colors.white),
+            onPressed: _showDiagnostics,
+          ),
           // Ses parçası (dublaj / orijinal dil) — anlık geçiş
-          _menu<AudioTrack>(Icons.audiotrack, 'Ses',
-              [for (final t in tracks.audio) PopupMenuItem(value: t, child: Text(_trackName(t)))],
-              ps.player.setAudioTrack),
+          if (_usingMedia3)
+            _menu<String>(Icons.audiotrack, 'Ses', [
+              if (_media3AudioTracks.isEmpty)
+                const PopupMenuItem(enabled: false, child: Text('Parça bilgisi yok')),
+              for (final t in _media3AudioTracks)
+                PopupMenuItem(value: t.id, child: Text(_media3TrackName(t))),
+            ], (id) => _media3?.selectAudioTrack(id))
+          else
+            _menu<AudioTrack>(Icons.audiotrack, 'Ses',
+                [for (final t in tracks!.audio) PopupMenuItem(value: t, child: Text(_trackName(t)))],
+                ps.player.setAudioTrack),
           // Altyazı
-          _menu<Object>(Icons.subtitles_outlined, 'Altyazı', [
-            for (final t in tracks.subtitle) PopupMenuItem<Object>(value: t, child: Text(_trackName(t))),
-            const PopupMenuDivider(),
-            const PopupMenuItem<Object>(value: 'file', child: Text('Harici altyazı yükle…')),
-            const PopupMenuItem<Object>(value: 'minus', child: Text('Gecikme −0,5 sn')),
-            const PopupMenuItem<Object>(value: 'plus', child: Text('Gecikme +0,5 sn')),
-            const PopupMenuItem<Object>(value: 'style', child: Text('Renk ve boyut…')),
-          ], _onSubMenu),
+          if (_usingMedia3)
+            _menu<String>(Icons.subtitles_outlined, 'Altyazı', [
+              const PopupMenuItem(enabled: false, child: Text('Gömülü altyazı seçimi desteklenmiyor')),
+              const PopupMenuItem(value: 'file', child: Text('Harici SRT/VTT yükle…')),
+              const PopupMenuItem(value: 'clear', child: Text('Altyazıyı kapat')),
+            ], _onMedia3SubMenu)
+          else
+            _menu<Object>(Icons.subtitles_outlined, 'Altyazı', [
+              for (final t in tracks!.subtitle) PopupMenuItem<Object>(value: t, child: Text(_trackName(t))),
+              const PopupMenuDivider(),
+              const PopupMenuItem<Object>(value: 'file', child: Text('Harici altyazı yükle…')),
+              const PopupMenuItem<Object>(value: 'minus', child: Text('Gecikme −0,5 sn')),
+              const PopupMenuItem<Object>(value: 'plus', child: Text('Gecikme +0,5 sn')),
+              const PopupMenuItem<Object>(value: 'style', child: Text('Renk ve boyut…')),
+            ], _onSubMenu),
           _menu<AspectMode>(Icons.aspect_ratio, 'En-boy oranı', [
             for (final m in AspectMode.values)
               CheckedPopupMenuItem(value: m, checked: m == aspect, child: Text(m.label)),
           ], (m) => setState(() => aspect = m)),
+          if (!_usingMedia3)
           _menu<QualityProfile>(Icons.auto_fix_high, 'Görüntü iyileştirme', [
             for (final q in QualityProfile.values)
               CheckedPopupMenuItem(value: q, checked: q == ps.quality, child: Text(q.label)),
@@ -317,16 +624,27 @@ class _State extends ConsumerState<PlayerPage> {
       ),
     );
 
-    Widget playBtn() => StreamBuilder<bool>(
-          stream: ps.player.stream.playing,
-          initialData: ps.player.state.playing,
-          builder: (c, s) => IconButton(
-            iconSize: 40,
-            color: Colors.white,
-            icon: Icon((s.data ?? false) ? Icons.pause_circle : Icons.play_circle),
-            onPressed: () => ps.player.playOrPause(),
-          ),
-        );
+    final media3Controller = _media3;
+    Widget playBtn() => _usingMedia3 && media3Controller != null
+        ? ValueListenableBuilder<media3.VideoPlayerValue>(
+            valueListenable: media3Controller,
+            builder: (c, value, _) => IconButton(
+              iconSize: 40,
+              color: Colors.white,
+              icon: Icon(value.isPlaying ? Icons.pause_circle : Icons.play_circle),
+              onPressed: _togglePlayback,
+            ),
+          )
+        : StreamBuilder<bool>(
+            stream: ps.player.stream.playing,
+            initialData: ps.player.state.playing,
+            builder: (c, s) => IconButton(
+              iconSize: 40,
+              color: Colors.white,
+              icon: Icon((s.data ?? false) ? Icons.pause_circle : Icons.play_circle),
+              onPressed: _togglePlayback,
+            ),
+          );
 
     final bottom = Container(
       decoration: const BoxDecoration(
@@ -343,11 +661,11 @@ class _State extends ConsumerState<PlayerPage> {
                   onPressed: index > 0 ? () => _go(index - 1) : null),
             if (!live)
               IconButton(color: Colors.white, tooltip: '10 sn geri', icon: const Icon(Icons.replay_10),
-                  onPressed: () => ps.player.seek(ps.player.state.position - const Duration(seconds: 10))),
+                  onPressed: () => _seek(_position - const Duration(seconds: 10))),
             playBtn(),
             if (!live)
               IconButton(color: Colors.white, tooltip: '10 sn ileri', icon: const Icon(Icons.forward_10),
-                  onPressed: () => ps.player.seek(ps.player.state.position + const Duration(seconds: 10))),
+                  onPressed: () => _seek(_position + const Duration(seconds: 10))),
             if (live)
               IconButton(color: Colors.white, tooltip: 'Sonraki kanal', icon: const Icon(Icons.skip_next),
                   onPressed: _hasNext ? () => _go(index + 1) : null),
@@ -367,28 +685,38 @@ class _State extends ConsumerState<PlayerPage> {
     return Column(children: [top, const Spacer(), bottom]);
   }
 
-  Widget _seekBar() => StreamBuilder<Duration>(
-        stream: ps.player.stream.position,
-        initialData: ps.player.state.position,
-        builder: (c, snap) {
-          final pos = snap.data ?? Duration.zero;
-          final dur = ps.player.state.duration;
-          final maxMs = dur.inMilliseconds <= 0 ? 1 : dur.inMilliseconds;
-          return Row(children: [
-            const SizedBox(width: 12),
-            Text(fmtDuration(pos), style: const TextStyle(color: Colors.white)),
-            Expanded(
-              child: Slider(
-                value: pos.inMilliseconds.clamp(0, maxMs).toDouble(),
-                max: maxMs.toDouble(),
-                onChanged: (v) => ps.player.seek(Duration(milliseconds: v.round())),
-              ),
-            ),
-            Text(fmtDuration(dur), style: const TextStyle(color: Colors.white)),
-            const SizedBox(width: 12),
-          ]);
-        },
+  Widget _seekBar() {
+    Widget build(Duration pos, Duration dur) {
+      final maxMs = dur.inMilliseconds <= 0 ? 1 : dur.inMilliseconds;
+      return Row(children: [
+        const SizedBox(width: 12),
+        Text(fmtDuration(pos), style: const TextStyle(color: Colors.white)),
+        Expanded(
+          child: Slider(
+            value: pos.inMilliseconds.clamp(0, maxMs).toDouble(),
+            max: maxMs.toDouble(),
+            onChanged: (v) => _seek(Duration(milliseconds: v.round())),
+          ),
+        ),
+        Text(dur > Duration.zero ? fmtDuration(dur) : 'Bilinmiyor',
+            style: const TextStyle(color: Colors.white)),
+        const SizedBox(width: 12),
+      ]);
+    }
+
+    final controller = _media3;
+    if (_usingMedia3 && controller != null) {
+      return ValueListenableBuilder<media3.VideoPlayerValue>(
+        valueListenable: controller,
+        builder: (context, value, _) => build(value.position, value.duration),
       );
+    }
+    return StreamBuilder<Duration>(
+      stream: ps.player.stream.position,
+      initialData: ps.player.state.position,
+      builder: (context, snapshot) => build(snapshot.data ?? Duration.zero, _duration),
+    );
+  }
 
   Future<void> _onSubMenu(Object v) async {
     if (v is SubtitleTrack) {
@@ -471,6 +799,7 @@ class _State extends ConsumerState<PlayerPage> {
       s.cancel();
     }
     _focus.dispose();
+    unawaited(_disposeMedia3());
     ps.dispose();
     WakelockPlus.disable();
     if (_mobile) SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);

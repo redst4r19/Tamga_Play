@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/models.dart';
+import '../../core/playback_engine.dart';
 import '../../core/tamga_themes.dart';
 import '../player/player_service.dart';
 import '../../core/providers.dart';
@@ -95,6 +96,25 @@ class _State extends ConsumerState<SettingsPage> {
           ),
           const Divider(),
         const ListTile(title: Text('Oynatma')),
+          ListTile(
+            leading: const Icon(Icons.settings_input_component_outlined),
+            title: const Text('Oynatma motoru'),
+            subtitle: const Text(
+              'Otomatik: Android TV yön bulmalı kumandada Media3, diğer cihazlarda libmpv. '
+              'Tercih bu cihazda saklanır.',
+            ),
+            trailing: DropdownButton<PlaybackEnginePreference>(
+              value: s.playbackEngine,
+              items: [
+                for (final preference in PlaybackEnginePreference.values)
+                  DropdownMenuItem(value: preference, child: Text(preference.label)),
+              ],
+              onChanged: (preference) {
+                if (preference == null) return;
+                setState(() => s.playbackEngine = preference);
+              },
+            ),
+          ),
         ListTile(
           leading: const Icon(Icons.video_settings_outlined),
           title: const Text('Video çözümleme modu'),
