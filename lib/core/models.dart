@@ -267,10 +267,34 @@ class EpgProgram {
 }
 
 class SubStyle {
-  const SubStyle({this.color = 0xFFFFFFFF, this.size = 32, this.box = true});
+  const SubStyle({
+    this.color = 0xFFFFFFFF,
+    this.size = 32,
+    this.box = true,
+    this.backgroundOpacity = .72,
+    this.outline = true,
+    this.position = 1,
+  });
   final int color; // 0xAARRGGBB
   final double size;
   final bool box; // yarı saydam arka plan kutusu
-  SubStyle copyWith({int? color, double? size, bool? box}) =>
-      SubStyle(color: color ?? this.color, size: size ?? this.size, box: box ?? this.box);
+  final double backgroundOpacity;
+  final bool outline;
+  final int position; // 0 = düşük, 1 = orta, 2 = yüksek
+  SubStyle copyWith({
+    int? color,
+    double? size,
+    bool? box,
+    double? backgroundOpacity,
+    bool? outline,
+    int? position,
+  }) =>
+      SubStyle(
+        color: color ?? this.color,
+        size: size ?? this.size,
+        box: box ?? this.box,
+        backgroundOpacity: backgroundOpacity ?? this.backgroundOpacity,
+        outline: outline ?? this.outline,
+        position: position ?? this.position,
+      );
 }

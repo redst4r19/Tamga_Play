@@ -14,6 +14,7 @@ import '../../core/models.dart';
 import '../../core/device_profile.dart';
 import '../../core/playback_engine.dart';
 import '../../core/providers.dart';
+import '../../core/util/subtitle_captions.dart';
 import '../../core/util/text.dart';
 import '../../data/net.dart';
 import 'play_queue.dart';
@@ -41,6 +42,9 @@ class _State extends ConsumerState<PlayerPage> {
   late PlaybackEngine _engine;
   media3.VideoPlayerController? _media3;
   List<media3.VideoAudioTrack> _media3AudioTracks = [];
+  List<SubtitleCue> _media3SubtitleCues = const [];
+  String? _media3SubtitleName;
+  bool _media3SubtitlesEnabled = true, _modalActive = false;
   bool _mpvInitialized = false, _fallbackInProgress = false;
   String? errorMessage;
   late int index = widget.index;
@@ -56,7 +60,7 @@ class _State extends ConsumerState<PlayerPage> {
   final _controlsFocus = FocusNode(debugLabel: 'player-controls');
   final _firstControlFocus = FocusNode(debugLabel: 'player-controls-first');
   bool _androidTv = false;
-  bool _controlsHaveFocus = false;
+  Size? _media3Viewport;
   int _lastSave = 0;
   double _preMute = 100;
 
@@ -220,6 +224,9 @@ class _State extends ConsumerState<PlayerPage> {
     _completionHandled = false;
     errorMessage = null;
     showNext = false;
+    _media3SubtitleCues = const [];
+    _media3SubtitleName = null;
+    _media3SubtitlesEnabled = true;
     if (entry.item != null) repo.addHistory(entry.item!, epTitle: entry.epTitle);
     if (mounted) setState(() {});
     if (_usingMedia3) {
@@ -393,8 +400,9 @@ class _State extends ConsumerState<PlayerPage> {
 
   void _scheduleHide() {
     _hide?.cancel();
+    if (_modalActive) return;
     _hide = Timer(const Duration(seconds: 10), () {
-      if (mounted && !_controlsHaveFocus) _dismissControls();
+      if (mounted) _dismissControls();
     });
   }
 
@@ -403,15 +411,6 @@ class _State extends ConsumerState<PlayerPage> {
     if (!mounted) return;
     setState(() => controls = false);
     _focus.requestFocus();
-  }
-
-  void _onControlsFocusChange(bool focused) {
-    _controlsHaveFocus = focused;
-    if (focused) {
-      _hide?.cancel();
-    } else if (controls) {
-      _scheduleHide();
-    }
   }
 
   // ───────────── Klavye / kumanda ─────────────
@@ -498,16 +497,35 @@ class _State extends ConsumerState<PlayerPage> {
         AspectMode.zoom => BoxFit.cover,
         _ => BoxFit.contain,
       };
-      return Center(
-        child: ClipRect(
-          child: FittedBox(
-            fit: fit,
-            child: SizedBox(
-              width: ratio * 720,
-              height: 720,
-              child: media3.VideoPlayer(controller),
+      return ClipRect(
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Center(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  _media3Viewport = Size(constraints.maxWidth, constraints.maxHeight);
+                  final frameHeight =
+                      constraints.maxHeight.isFinite && constraints.maxHeight > 0
+                          ? constraints.maxHeight
+                          : 720.0;
+                  return FittedBox(
+                    fit: fit,
+                    child: SizedBox(
+                      width: ratio * frameHeight,
+                      height: frameHeight,
+                      child: media3.VideoPlayer(controller),
+                    ),
+                  );
+                },
+              ),
             ),
-          ),
+            if (_media3SubtitlesEnabled && _media3SubtitleCues.isNotEmpty)
+              ValueListenableBuilder<media3.VideoPlayerValue>(
+                valueListenable: controller,
+                builder: (context, value, _) => _media3Caption(value.position),
+              ),
+          ],
         ),
       );
     }
@@ -517,11 +535,15 @@ class _State extends ConsumerState<PlayerPage> {
         fontSize: sub.size,
         height: 1.3,
         color: Color(sub.color),
-        backgroundColor: sub.box ? const Color(0x99000000) : null, // yarı saydam kutu
-        shadows: sub.box ? null : const [Shadow(blurRadius: 3, color: Colors.black)],
+        backgroundColor: sub.box
+            ? Colors.black.withValues(alpha: sub.backgroundOpacity)
+            : null,
+        shadows: sub.outline
+            ? const [Shadow(blurRadius: 3, color: Colors.black)]
+            : null,
       ),
       textAlign: TextAlign.center,
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 48),
+      padding: EdgeInsets.fromLTRB(16, 0, 16, (48 + sub.position * 44).toDouble()),
     );
     Widget v(BoxFit fit, {double? ratio}) => Video(
           controller: c,
@@ -552,6 +574,58 @@ class _State extends ConsumerState<PlayerPage> {
           ),
         );
     }
+  }
+
+  Widget _media3Caption(Duration position) {
+    SubtitleCue? active;
+    for (final cue in _media3SubtitleCues) {
+      if (position >= cue.start && position < cue.end) {
+        active = cue;
+        break;
+      }
+    }
+    if (active == null) return const SizedBox.expand();
+    final bottom = switch (sub.position) {
+      0 => 20.0,
+      1 => 72.0,
+      _ => 124.0,
+    };
+    final foreground = Color(sub.color);
+    final outline = sub.outline
+        ? const [
+            Shadow(color: Colors.black, blurRadius: 4, offset: Offset(1, 1)),
+            Shadow(color: Colors.black, blurRadius: 4, offset: Offset(-1, -1)),
+          ]
+        : null;
+    return Align(
+      alignment: Alignment.bottomCenter,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(24, 0, 24, bottom),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: sub.box
+                ? Colors.black.withValues(alpha: sub.backgroundOpacity)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(4),
+            border: sub.outline
+                ? Border.all(color: foreground.withValues(alpha: .55))
+                : null,
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            child: Text(
+              active.text,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: foreground,
+                fontSize: sub.size,
+                shadows: outline,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   // ───────────── Arayüz ─────────────
@@ -598,12 +672,15 @@ class _State extends ConsumerState<PlayerPage> {
                 ),
               if (controls)
                 Positioned(
-                  left: 12,
-                  right: 12,
-                  bottom: 8,
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
                   child: Focus(
                     focusNode: _controlsFocus,
-                    onFocusChange: _onControlsFocusChange,
+                    onKeyEvent: (_, event) {
+                      if (event is KeyDownEvent || event is KeyRepeatEvent) _poke();
+                      return KeyEventResult.ignored;
+                    },
                     child: FocusTraversalGroup(
                       policy: ReadingOrderTraversalPolicy(),
                       child: _overlay(),
@@ -642,23 +719,27 @@ class _State extends ConsumerState<PlayerPage> {
   }
 
   Future<void> _onMedia3SubMenu(String value) async {
-    final controller = _media3;
-    if (controller == null) return;
-    if (value == 'clear') {
-      await controller.setClosedCaptionFile(null);
+    if (value == 'clear' || value == 'toggle') {
+      setState(() {
+        if (value == 'clear') {
+          _media3SubtitleCues = const [];
+          _media3SubtitleName = null;
+          _media3SubtitlesEnabled = true;
+        } else {
+          _media3SubtitlesEnabled = !_media3SubtitlesEnabled;
+        }
+      });
+      return;
+    }
+    if (value == 'style') {
+      await _styleDialog();
       return;
     }
     final picked = await FilePicker.platform.pickFiles(type: FileType.any);
     final path = picked?.files.single.path;
     if (path == null) return;
     final lowerPath = path.toLowerCase();
-    final contents = await File(path).readAsString();
-    final media3.ClosedCaptionFile captionFile;
-    if (lowerPath.endsWith('.srt')) {
-      captionFile = media3.SubRipCaptionFile(contents);
-    } else if (lowerPath.endsWith('.vtt')) {
-      captionFile = media3.WebVTTCaptionFile(contents);
-    } else {
+    if (!lowerPath.endsWith('.srt') && !lowerPath.endsWith('.vtt')) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Yalnızca SRT veya WebVTT altyazısı desteklenir.')),
@@ -666,11 +747,37 @@ class _State extends ConsumerState<PlayerPage> {
       }
       return;
     }
-    await controller.setClosedCaptionFile(Future.value(captionFile));
+    final subtitleFile = File(path);
+    if (await subtitleFile.length() > 5 * 1024 * 1024) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Altyazı dosyası 5 MiB sınırını aşıyor.')),
+        );
+      }
+      return;
+    }
+    final contents = await subtitleFile.readAsString();
+    final cues = parseSubtitleCues(contents);
+    if (cues.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Altyazı dosyasında okunabilir zamanlı metin bulunamadı.')),
+        );
+      }
+      return;
+    }
+    if (mounted) {
+      setState(() {
+        _media3SubtitleCues = cues;
+        _media3SubtitleName = File(path).uri.pathSegments.last;
+        _media3SubtitlesEnabled = true;
+      });
+    }
   }
 
   Future<void> _showDiagnostics() async {
     _hide?.cancel();
+    _modalActive = true;
     final controller = _media3;
     final size = _usingMedia3
         ? controller?.value.size
@@ -681,6 +788,12 @@ class _State extends ConsumerState<PlayerPage> {
     final resolution = size == null || size.isEmpty
         ? 'Bilinmiyor'
         : '${size.width.round()} × ${size.height.round()}';
+    final viewport = _media3Viewport;
+    final viewportSize = viewport == null ||
+            !viewport.width.isFinite ||
+            !viewport.height.isFinite
+        ? 'Bilinmiyor'
+        : '${viewport.width.round()} × ${viewport.height.round()} dp';
     await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
@@ -692,6 +805,7 @@ class _State extends ConsumerState<PlayerPage> {
             Text('Motor: ${_usingMedia3 ? 'Media3' : 'libmpv'}'),
             Text('Çözümleyici: ${_usingMedia3 ? 'Media3 otomatik' : ps.videoDecoder.label}'),
             Text('Çözünürlük: $resolution'),
+            if (_usingMedia3) Text('Görüntü alanı: $viewportSize'),
             Text('Süre: ${_duration > Duration.zero ? fmtDuration(_duration) : 'Bilinmiyor'}'),
             Text('Konum: ${fmtDuration(_position)}'),
             Text('Arabelleğe alma: ${buffering ? 'Evet' : 'Hayır'}'),
@@ -707,6 +821,7 @@ class _State extends ConsumerState<PlayerPage> {
         ],
       ),
     );
+    _modalActive = false;
     if (mounted) _poke();
   }
 
@@ -720,11 +835,18 @@ class _State extends ConsumerState<PlayerPage> {
         tooltip: tip,
         icon: Icon(icon, color: Colors.white),
         itemBuilder: (_) => items,
-        onOpened: () => _hide?.cancel(),
-        onCanceled: _poke,
+        onOpened: () {
+          _modalActive = true;
+          _hide?.cancel();
+        },
+        onCanceled: () {
+          _modalActive = false;
+          _poke();
+        },
         onSelected: (v) async {
           _hide?.cancel();
           await onSel(v);
+          _modalActive = false;
           if (mounted) _poke();
         },
       );
@@ -823,12 +945,25 @@ class _State extends ConsumerState<PlayerPage> {
               ], ps.player.setAudioTrack),
             if (_usingMedia3)
               _menu<String>(Icons.subtitles_outlined, 'Altyazı', [
-                const PopupMenuItem(
+                const PopupMenuItem<String>(
                   enabled: false,
-                  child: Text('Gömülü altyazı seçimi desteklenmiyor'),
+                  child: Text('Gömülü track seçimi bu oynatıcıda sunulmuyor'),
                 ),
-                const PopupMenuItem(value: 'file', child: Text('Harici SRT/VTT yükle…')),
-                const PopupMenuItem(value: 'clear', child: Text('Altyazıyı kapat')),
+                if (_media3SubtitleName != null)
+                  PopupMenuItem(
+                    value: 'toggle',
+                    child: Text(_media3SubtitlesEnabled
+                        ? 'Altyazıyı kapat'
+                        : 'Altyazıyı aç: $_media3SubtitleName'),
+                  ),
+                const PopupMenuItem<String>(
+                    value: 'file', child: Text('Harici SRT/VTT yükle…')),
+                if (_media3SubtitleName != null)
+                  const PopupMenuItem<String>(
+                      value: 'clear', child: Text('Harici altyazıyı kaldır')),
+                const PopupMenuDivider(),
+                const PopupMenuItem<String>(
+                    value: 'style', child: Text('Altyazı görünümü…')),
               ], _onMedia3SubMenu)
             else
               _menu<Object>(Icons.subtitles_outlined, 'Altyazı', [
@@ -889,13 +1024,13 @@ class _State extends ConsumerState<PlayerPage> {
           ]),
         );
 
-    return SafeArea(
-      top: false,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxHeight: 140),
-        child: Material(
-          color: Colors.black.withValues(alpha: .82),
-          borderRadius: BorderRadius.circular(14),
+    return Material(
+      color: Colors.black.withValues(alpha: .9),
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(14)),
+      child: SafeArea(
+        top: false,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 140),
           child: Theme(
             data: Theme.of(context).copyWith(
               iconButtonTheme: IconButtonThemeData(
@@ -950,8 +1085,13 @@ class _State extends ConsumerState<PlayerPage> {
             value: pos.inMilliseconds.clamp(0, maxMs).toDouble(),
             max: maxMs.toDouble(),
             onChanged: dur > Duration.zero
-                ? (v) => _seek(Duration(milliseconds: v.round()))
+                ? (v) {
+                    _poke();
+                    _seek(Duration(milliseconds: v.round()));
+                  }
                 : null,
+            onChangeStart: (_) => _poke(),
+            onChangeEnd: (_) => _poke(),
           ),
         ),
         Text(dur > Duration.zero ? fmtDuration(dur) : 'Bilinmiyor',
@@ -1010,37 +1150,102 @@ class _State extends ConsumerState<PlayerPage> {
           ref.read(settingsProvider).subStyle = s;
         }
 
+        final previewStyle = TextStyle(
+          color: Color(sub.color),
+          fontSize: sub.size,
+          shadows: sub.outline
+              ? const [Shadow(color: Colors.black, blurRadius: 4, offset: Offset(1, 1))]
+              : null,
+        );
         return AlertDialog(
           title: const Text('Altyazı görünümü'),
-          content: Column(mainAxisSize: MainAxisSize.min, children: [
-            Wrap(spacing: 8, children: [
-              for (final col in colors)
-                ChoiceChip(
-                  label: const SizedBox(width: 20, height: 12),
-                  backgroundColor: col,
-                  selectedColor: col,
-                  side: BorderSide(
-                      width: sub.color == col.value ? 3 : 1,
-                      color: sub.color == col.value ? Colors.blue : Colors.grey),
-                  selected: sub.color == col.value,
-                  onSelected: (_) => upd(sub.copyWith(color: col.value)),
+          content: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Container(
+                height: 64,
+                alignment: Alignment(
+                  0,
+                  switch (sub.position) {
+                    0 => 1.0,
+                    1 => 0.0,
+                    _ => -1.0,
+                  },
                 ),
+                decoration: BoxDecoration(
+                  color: Colors.black,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: sub.box
+                        ? Colors.black.withValues(alpha: sub.backgroundOpacity)
+                        : Colors.transparent,
+                    border: sub.outline
+                        ? Border.all(color: Color(sub.color).withValues(alpha: .55))
+                        : null,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text('Örnek altyazı • Tamga Play', style: previewStyle),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Wrap(spacing: 8, children: [
+                for (final col in colors)
+                  ChoiceChip(
+                    label: const SizedBox(width: 20, height: 12),
+                    backgroundColor: col,
+                    selectedColor: col,
+                    side: BorderSide(
+                        width: sub.color == col.value ? 3 : 1,
+                        color: sub.color == col.value ? Colors.blue : Colors.grey),
+                    selected: sub.color == col.value,
+                    onSelected: (_) => upd(sub.copyWith(color: col.value)),
+                  ),
+              ]),
+              Wrap(
+                spacing: 8,
+                children: [
+                  for (final size in [20.0, 32.0, 44.0, 56.0])
+                    ChoiceChip(
+                      label: Text('${size.round()}'),
+                      selected: sub.size == size,
+                      onSelected: (_) => upd(sub.copyWith(size: size)),
+                    ),
+                ],
+              ),
+              Slider(
+                min: 0,
+                max: 1,
+                divisions: 10,
+                label: '${(sub.backgroundOpacity * 100).round()}%',
+                value: sub.backgroundOpacity.clamp(0, 1).toDouble(),
+                onChanged: (v) => upd(sub.copyWith(backgroundOpacity: v)),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Arka plan kutusu'),
+                value: sub.box,
+                onChanged: (v) => upd(sub.copyWith(box: v)),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Metin kenarlığı ve gölge'),
+                value: sub.outline,
+                onChanged: (v) => upd(sub.copyWith(outline: v)),
+              ),
+              SegmentedButton<int>(
+                segments: const [
+                  ButtonSegment(value: 0, label: Text('Alt')),
+                  ButtonSegment(value: 1, label: Text('Orta')),
+                  ButtonSegment(value: 2, label: Text('Üst')),
+                ],
+                selected: {sub.position},
+                onSelectionChanged: (selection) =>
+                    upd(sub.copyWith(position: selection.first)),
+              ),
             ]),
-            Slider(
-              min: 20,
-              max: 56,
-              divisions: 12,
-              label: '${sub.size.round()}',
-              value: sub.size.clamp(20, 56).toDouble(),
-              onChanged: (v) => upd(sub.copyWith(size: v)),
-            ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Yarı saydam arka plan'),
-              value: sub.box,
-              onChanged: (v) => upd(sub.copyWith(box: v)),
-            ),
-          ]),
+          ),
           actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Tamam'))],
         );
       }),
@@ -1055,6 +1260,8 @@ class _State extends ConsumerState<PlayerPage> {
       s.cancel();
     }
     _focus.dispose();
+    _controlsFocus.dispose();
+    _firstControlFocus.dispose();
     unawaited(_disposeMedia3());
     ps.dispose();
     WakelockPlus.disable();

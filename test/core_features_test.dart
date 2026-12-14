@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -10,10 +12,12 @@ import 'package:iptv_player/core/playback_engine.dart';
 import 'package:iptv_player/core/settings.dart';
 import 'package:iptv_player/core/tamga_themes.dart';
 import 'package:iptv_player/core/util/series.dart';
+import 'package:iptv_player/core/util/subtitle_captions.dart';
 import 'package:iptv_player/data/api/xtream_client.dart';
 import 'package:iptv_player/data/catalog_writer.dart';
 import 'package:iptv_player/data/content_repository.dart';
 import 'package:iptv_player/data/parsers/m3u_parser.dart';
+import 'package:iptv_player/features/common/widgets.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 void main() {
@@ -25,6 +29,35 @@ void main() {
       expect(parsed.episode, 3);
       expect(parseSeriesIdentity('Örnek Dizi - özel bölüm'), isNull);
     });
+  });
+
+  test('SRT and WebVTT subtitles parse timestamped cues and reject malformed rows', () {
+    final srt = parseSubtitleCues('''
+1
+00:00:01,250 --> 00:00:03,000
+<i>Merhaba</i>
+Dünya
+
+00:00:04,000 --> 00:00:05,000
+Altyazı
+''');
+    expect(srt, hasLength(2));
+    expect(srt.first.start, const Duration(milliseconds: 1250));
+    expect(srt.first.text, 'Merhaba\nDünya');
+
+    final vtt = parseSubtitleCues('''
+WEBVTT
+
+intro
+00:01.000 --> 00:02.500 align:start
+Hello
+
+not a cue
+''');
+    expect(vtt, hasLength(1));
+    expect(vtt.single.start, const Duration(seconds: 1));
+    expect(vtt.single.end, const Duration(milliseconds: 2500));
+    expect(vtt.single.text, 'Hello');
   });
 
   test('M3U parser retains allowlisted request headers and rejects injection', () async {
@@ -161,6 +194,78 @@ void main() {
     } finally {
       appDb.dispose();
     }
+  });
+
+  test('subtitle appearance preferences persist and clamp unsupported positions', () {
+    final appDb = AppDb.openAt(':memory:');
+    try {
+      final settings = SettingsStore(appDb);
+      settings.subStyle = const SubStyle(
+        color: 0xFFFFFF00,
+        size: 44,
+        box: true,
+        backgroundOpacity: .35,
+        outline: false,
+        position: 2,
+      );
+      final restored = settings.subStyle;
+      expect(restored.color, 0xFFFFFF00);
+      expect(restored.size, 44);
+      expect(restored.box, isTrue);
+      expect(restored.backgroundOpacity, .35);
+      expect(restored.outline, isFalse);
+      expect(restored.position, 2);
+      settings.write('sub_position', '9');
+      expect(settings.subStyle.position, 2);
+    } finally {
+      appDb.dispose();
+    }
+  });
+
+  testWidgets('a held TV confirm activates the long action without short activation',
+      (tester) async {
+    var activated = 0;
+    var longActivated = 0;
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: TamgaActionCard(
+          autofocus: true,
+          onActivate: () => activated++,
+          onLongActivate: () => longActivated++,
+          child: const Text('Poster'),
+        ),
+      ),
+    ));
+    await tester.pump();
+    expect(activated, 0);
+    expect(longActivated, 0);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+    await tester.pump(const Duration(milliseconds: 750));
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+    await tester.pump();
+    expect(longActivated, 1);
+    expect(activated, 0);
+  });
+
+  testWidgets('a short TV confirm activates a media card once', (tester) async {
+    var activated = 0;
+    var longActivated = 0;
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: TamgaActionCard(
+          autofocus: true,
+          onActivate: () => activated++,
+          onLongActivate: () => longActivated++,
+          child: const Text('Poster'),
+        ),
+      ),
+    ));
+    await tester.pump();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+    await tester.pump();
+    expect(activated, 1);
+    expect(longActivated, 0);
   });
 
   test('favorites and history persist without replacing item records', () {
