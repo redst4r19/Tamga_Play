@@ -1,4 +1,4 @@
-name: Tamga Play APK Build
+name: Tamga Play APK and AAB Build
 
 on:
   workflow_dispatch:
@@ -103,19 +103,23 @@ jobs:
       - name: Build release APK
         run: flutter build apk --release
 
+      - name: Build Google Play Android App Bundle
+        run: flutter build appbundle --release
+
       - name: Diagnose and name APK
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p diagnostics release
           APK=build/app/outputs/flutter-apk/app-release.apk
+          AAB=build/app/outputs/bundle/release/app-release.aab
           AAPT=$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -1)
           test -f "$APK"
+          test -f "$AAB"
           test -n "$AAPT"
           "$AAPT" dump badging "$APK" > diagnostics/badging.txt
           "$AAPT" dump xmltree "$APK" AndroidManifest.xml > diagnostics/manifest.txt
           unzip -l "$APK" > diagnostics/apk-files.txt
-          sha256sum "$APK" > diagnostics/sha256.txt
           require_line() {
             if ! grep -Fq "$1" "$2"; then
               echo "ERROR: expected '$1' in $2"
@@ -131,9 +135,11 @@ jobs:
           if [ "$GITHUB_REF_NAME" = "tamga-play-v1.3" ]; then
             require_line "versionCode='14'" diagnostics/badging.txt
             require_line "versionName='1.3.0'" diagnostics/badging.txt
+            APK_NAME=Tamga-Play-V1.3.apk
           else
-            require_line "versionCode='17'" diagnostics/badging.txt
-            require_line "versionName='1.4.2'" diagnostics/badging.txt
+            require_line "versionCode='18'" diagnostics/badging.txt
+            require_line "versionName='1.5.0'" diagnostics/badging.txt
+            APK_NAME=Tamga-Play-V1.5.0.apk
           fi
           grep -Eq 'LEANBACK_LAUNCHER|LAUNCHER' diagnostics/manifest.txt
           application_line=$(grep -F "application: label='Tamga Play' " diagnostics/badging.txt)
@@ -143,24 +149,90 @@ jobs:
           test -n "$banner_path"
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
           test -n "$APKSIGNER"
+          ZIPALIGN=$(find "$ANDROID_HOME/build-tools" -name zipalign -type f | sort -V | tail -1)
+          test -n "$ZIPALIGN"
           "$APKSIGNER" verify --verbose "$APK"
           "$APKSIGNER" verify --print-certs "$APK" > diagnostics/signing-certificate.txt
+          "$ZIPALIGN" -c -P 16 4 "$APK"
+          unzip -Z1 "$APK" | grep -Eq '^lib/arm64-v8a/[^/]+\.so$'
+          READELF=$(find "$ANDROID_HOME" -type f -name llvm-readelf | sort -V | tail -1)
+          if [ -n "$READELF" ]; then
+            if python3 - "$APK" "$READELF" > diagnostics/arm64-elf-page-alignment.txt <<'PY'
+          from pathlib import Path
+          import re
+          import subprocess
+          import sys
+          import tempfile
+          from zipfile import ZipFile
+
+          apk, readelf = sys.argv[1:]
+          errors = []
+          with ZipFile(apk) as archive, tempfile.TemporaryDirectory() as temp_dir:
+              libraries = [name for name in archive.namelist()
+                           if name.startswith('lib/arm64-v8a/') and name.endswith('.so')]
+              if not libraries:
+                  raise SystemExit('No arm64-v8a shared libraries found')
+              for index, name in enumerate(libraries):
+                  path = Path(temp_dir) / f'{index}.so'
+                  path.write_bytes(archive.read(name))
+                  output = subprocess.run(
+                      [readelf, '-lW', str(path)], check=True, capture_output=True, text=True
+                  ).stdout
+                  alignments = [
+                      int(line.split()[-1], 16)
+                      for line in output.splitlines()
+                      if re.match(r'\s*LOAD\s', line)
+                  ]
+                  if not alignments:
+                      errors.append(f'{name}: no ELF LOAD segments found')
+                  elif min(alignments) < 0x4000:
+                      errors.append(
+                          f'{name}: LOAD alignment(s) ' +
+                          ', '.join(hex(value) for value in alignments) +
+                          ' are below 0x4000'
+                      )
+                  else:
+                      print(f'{name}: all LOAD segments >= 0x4000')
+          if errors:
+              print('\n'.join(errors))
+              raise SystemExit(1)
+          print('All arm64-v8a ELF LOAD segments are 16 KiB aligned.')
+          PY
+            then
+              echo "16 KiB arm64 ELF page alignment passed."
+            else
+              echo "::warning::At least one packaged arm64-v8a ELF segment is not 16 KiB aligned; see diagnostics."
+            fi
+          else
+            echo "llvm-readelf unavailable; ELF page alignment was not verified." | tee diagnostics/arm64-elf-page-alignment.txt
+            echo "::warning::llvm-readelf unavailable; ELF page alignment was not verified."
+          fi
           unzip -Z1 "$APK" > diagnostics/apk-resource-paths.txt
           grep -Fxq "$icon_path" diagnostics/apk-resource-paths.txt
           grep -Fxq "$banner_path" diagnostics/apk-resource-paths.txt
-          echo "Verified Tamga Play label, version, phone/TV launchers, packaged icon ($icon_path), TV banner ($banner_path), APK signature, and INTERNET permission."
-          if [ "$GITHUB_REF_NAME" = "tamga-play-v1.3" ]; then
-            APK_NAME=Tamga-Play-V1.3.apk
-          else
-            APK_NAME=Tamga-Play-V1.4.2.apk
-          fi
+          jarsigner -verify -verbose -certs "$AAB" > diagnostics/aab-signature.txt
+          sha256sum "$APK" > diagnostics/sha256.txt
+          sha256sum "$AAB" > diagnostics/aab-sha256.txt
+          echo "Verified app label/version, phone and TV launchers, packaged icon/banner, INTERNET permission, APK signature, 16 KiB APK alignment, arm64-v8a native libraries, and AAB signature."
           cp "$APK" "release/$APK_NAME"
+          if [ "$GITHUB_REF_NAME" != "tamga-play-v1.3" ]; then
+            cp "$AAB" release/Tamga-Play-Beta.aab
+          fi
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Tamga-Play-${{ github.ref_name == 'tamga-play-v1.3' && 'V1.3' || 'V1.4.2' }}-APK
+          name: Tamga-Play-${{ github.ref_name == 'tamga-play-v1.3' && 'V1.3' || 'V1.5.0' }}-APK
           path: release/Tamga-Play-V1.*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload Google Play beta bundle
+        if: github.ref_name != 'tamga-play-v1.3'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tamga-Play-Beta-AAB
+          path: release/Tamga-Play-Beta.aab
           if-no-files-found: error
           retention-days: 30
 

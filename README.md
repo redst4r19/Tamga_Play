@@ -1,9 +1,25 @@
 # Tamga Play
 
-Tamga Play is a Flutter IPTV player for Android phones and Android TV. The V1.4.2 test build preserves existing M3U/Xtream sources, SQLite data, series grouping, favorites/history, themes, and libmpv, alongside a Media3 playback path.
+Tamga Play is a Flutter IPTV player for Android phones and Android TV. The V1.5.0 beta continues the existing M3U/Xtream, SQLite user data, series grouping, favorites/history, themes, Media3, and libmpv behavior.
 
-On Leanback Android TV devices, Auto selects Media3; Android phones retain libmpv by default. TV media cards use one focus target: short OK opens content or starts a live preview, while holding OK toggles favorite. Live TV preview reuses one Media3 player when switching between preview and full screen.
+## V1.5.0 changes
 
-The player control panel returns after interaction and hides after 10 seconds of inactivity. Media3 supports externally selected SRT/WebVTT captions with persistent style controls; embedded caption-track selection is not exposed by the current `video_player` API. Android TV surface layout is clipped to the available viewport to avoid overflow; physical display artifacts still require device verification.
+- SmartPlay preferences are stored per platform, TV/handheld class, and media section. Auto uses the existing Android TV/phone policy; automatic fallback is limited to recognizable MediaCodec decoder failures, not generic HTTP/source errors.
+- TV live preview uses one Media3 controller. A short OK starts preview on a channel; short OK again on the same channel enters full screen. Back returns to the list preview, preserving browse state. Changing channels disposes the prior controller.
+- Browse lists persist the focused item and scroll offset per provider/section/list. When a remembered item is no longer available, the screen retains its normal navigation behavior.
+- Player video occupies a stable clipped viewport, with controls layered above it. This is a layout adjustment, not a claim that the TCL green strip is fixed; hardware validation is still required.
+- Adds a small feature-availability registry. Available features remain free; cloud sync and stream recording are marked not implemented. No payment or entitlement enforcement is present.
 
-GitHub Actions runs Flutter analysis/tests and builds `Tamga-Play-V1.4.2.apk`. It verifies the Tamga Play label, version, phone/TV launchers, banner, icon, INTERNET permission, APK signature integrity, and SHA-256. The APK is an Actions test artifact, not a production-signed release. Verify on the target TV and phone before release.
+The current `video_player` public API exposes audio-track selection but no embedded/HLS subtitle-track discovery and selection. Media3 still supports the existing external SRT/WebVTT overlay and saved styling; libmpv retains its subtitle track path. No new player dependency was added.
+
+## Build and verification
+
+GitHub Actions runs Flutter analysis/tests and creates `Tamga-Play-V1.5.0.apk` plus `Tamga-Play-Beta.aab`. It checks app label/version, phone and TV launchers, icon/banner, INTERNET permission, APK signature integrity, arm64-v8a inclusion, APK 16 KiB zip alignment, and checksums. These checks do not replace testing on the TCL 65C735 and a phone.
+
+The repository currently has no Android upload-keystore secrets configured. The generated APK/AAB therefore use the Android debug signing key and are test artifacts, not Google Play upload-ready or production-signed releases. The workflow does not embed signing credentials; configure protected GitHub Actions secrets and explicit Gradle release signing before Play submission. Store asset licensing/provenance has not been independently verified.
+
+## Privacy and data
+
+Provider addresses, credentials, imported catalog metadata, favorites, watch history, progress, and preferences are stored in the app's local SQLite database. Provider requests are made directly from the app to the configured provider; the app does not send this data to a Tamga-operated service and has no analytics/telemetry export. The optional connection diagnostic is user-triggered: it performs DNS/HTTP/API checks against the configured provider, may authenticate to the configured Xtream endpoint, and can sample at most 1 MiB of a live stream. The provider can observe those requests and the device network address. No diagnostic report is exported by the app. External subtitle files are read locally for playback and are not uploaded.
+
+Cloud sync, account login to third-party storage, stream recording, and payment-gated features are not implemented.

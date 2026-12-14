@@ -1,27 +1,25 @@
-# Tamga Play V1.4.2
+# Tamga Play V1.5.0 Beta
 
-V1.4.2, mevcut V1.3 kaynaklarını ve kullanıcı verisini koruyan bir test sürümüdür. M3U/Xtream, SQLite verisi, dizi→sezon→bölüm gruplaması, favoriler/geçmiş, temalar ve libmpv korunur; Media3 ikinci oynatma yolu olarak kalır.
+V1.5.0 beta, mevcut V1.4.2 geliştirmesinin devamıdır; M3U/Xtream sağlayıcıları, SQLite kullanıcı verisi, dizi gruplama ve sezon/bölüm akışı, favoriler/geçmiş/izleme ilerlemesi, temalar, Media3 ve libmpv korunur.
 
-## Android TV
+## Bu sürüm
 
-- Otomatik motor, Android'in `FEATURE_LEANBACK` özelliğini sorgular. Android TV'de Media3, telefonlarda varsayılan olarak libmpv seçilir.
-- Poster ve canlı kanal kartı tek bir kumanda odak hedefidir. Kısa OK içeriği açar/önizlemeyi başlatır; yaklaşık 700 ms basılı OK favoriyi değiştirir. Uzun basış kısa OK işlemini ayrıca tetiklemez.
-- Canlı kanal listesi ve önizleme aynı Media3 oynatıcısını kullanır. Tam ekrana geçiş yeni oynatıcı açmaz; başka kanal seçilince önceki oynatıcı kapatılır.
-- Oynatıcı alt paneli etkileşimden sonra 10 saniye boyunca görünür, sonra gizlenir. Geri önce paneli, canlı önizlemede tam ekranı kapatır. Sağlayıcı formunda D-pad odaklanması metin düzenlemeyi başlatmaz; OK ayrı düzenleme penceresi açar.
-- Android TV video yüzeyi kullanılabilir görünüm alanına göre kırpılır. Yeşil/pikselli şeridin donanımdaki kaynağı fiziksel TCL doğrulaması olmadan kesinleştirilemez.
+- SmartPlay motor tercihi platform, TV/elde taşınan cihaz sınıfı ve medya türüne göre ayrı saklanır. Otomatik seçim mevcut Android TV/telefon politikasını kullanır; libmpv'ye otomatik geçiş yalnız tanınabilir MediaCodec çözücü hatasında yapılır. Genel HTTP/kaynak hataları motor değişikliği tetiklemez.
+- Canlı TV önizlemesi tek Media3 denetleyicisi kullanır. Bir kanalda kısa OK önizlemeyi başlatır; aynı kanalda tekrar kısa OK tam ekrana geçirir. Geri, kategori/kanal/listedeki konum korunarak önizlemeye döner. Kanal değişiminde önceki denetleyici kapatılır.
+- Gezinme, sağlayıcı/bölüm/liste başına odaklı öğeyi ve kaydırma konumunu saklar. Hatırlanan öğe artık yoksa ekran olağan gezinme akışını korur.
+- Video sabit, kırpılmış görünüm alanında tutulur; oynatıcı kontrolleri video yerleşimini değiştirmeden üst katmanda görünür. Bu bir yerleşim düzeltmesidir, TCL'deki yeşil şeridin kesin çözüldüğü iddiası değildir; fiziksel doğrulama gerekir.
+- Özellik kullanılabilirliği için küçük bir kayıt tablosu eklendi. Mevcut özellikler ücretsizdir; bulut eşitleme ve akış kaydı henüz uygulanmamıştır. Ödeme/lisans zorlaması yoktur.
 
-## Altyazı ve görünüm
-
-Media3'te harici SRT/WebVTT dosyaları seçilebilir, açılıp kapatılabilir; dört yazı boyutu, dört renk, arka plan saydamlığı, kenarlık/gölge ve konum cihaz ayarlarında saklanır. Altyazı önizlemesi stil penceresinde gösterilir. Mevcut `video_player` API'si gömülü/HLS altyazı parçalarını listeleyip seçme olanağı vermediğinden bu parçalar kullanılabilir seçenek gibi gösterilmez. libmpv tarafında mevcut altyazı parçası seçimi korunur.
+Mevcut `video_player` genel API'si ses parçalarını seçebilir; gömülü/HLS altyazı parçalarını listeleyip seçme API'si sunmaz. Media3'te harici SRT/WebVTT dosyaları ve kayıtlı görünüm ayarları, libmpv'de mevcut altyazı parçası akışı korunmuştur. Yeni oynatıcı bağımlılığı eklenmemiştir.
 
 ## Derleme ve doğrulama
 
-`flutter pub get`, `flutter analyze`, `flutter test` ve `flutter build apk --release` komutlarını çalıştırın. Android platform proje dosyaları üretildikten sonra `python3 tools/configure_android.py`, TV launcher yapılandırmasını ve Leanback algılama kanalını ekler. Betik eksikse Actions derlemesi başarısız olur.
+GitHub Actions; Flutter analizini ve testleri çalıştırır, `Tamga-Play-V1.5.0.apk` ile `Tamga-Play-Beta.aab` üretir. Uygulama adı/sürümü, telefon ve TV launcher'ları, ikon/banner, INTERNET izni, APK imza bütünlüğü, arm64-v8a içeriği, APK 16 KiB ZIP hizalaması ve checksum'lar denetlenir. Bu kontroller TCL 65C735 ve telefondaki fiziksel testi ikame etmez.
 
-Actions, V1.4.2 sürümünü/kodunu, Tamga Play etiketini, telefon `LAUNCHER` ve TV `LEANBACK_LAUNCHER` girişlerini, TV banner'ını, ikonu, internet iznini, APK imza bütünlüğünü ve SHA-256 değerini denetler. Başarılı derlemede `Tamga-Play-V1.4.2.apk` artifact olarak sunulur.
+Depoda Android upload-keystore GitHub Actions sırrı bulunmuyor. Bu nedenle üretilen APK/AAB Android debug anahtarıyla imzalanan test çıktılarıdır; Google Play'e yüklemeye veya üretim kullanımına hazır değildir. Workflow imzalama kimlik bilgilerini koda eklemez. Play'e göndermeden önce korumalı GitHub Actions sırları ve açık Gradle release imzalama yapılandırılmalıdır. Mağaza görsellerinin lisans/kaynak geçmişi bağımsız olarak doğrulanmamıştır.
 
-## Sınırlar
+## Gizlilik ve veri
 
-Actions APK'sı test amaçlıdır. Depoda üretim imzalama sertifikası/GitHub imzalama sırrı bulunmuyor; imza bütünlüğü doğrulaması üretim sertifikası olduğunu kanıtlamaz. Uygulama kimliği ve imza parmak izi her Actions derlemesinde ayrıca raporlanır; mevcut debug imzası Google Play/üretim güncellemesi için güvence değildir. Üretim güncelleme yükleyicisi etkinleştirilmemiştir.
+Sağlayıcı adresleri/kimlik bilgileri, içe aktarılan katalog bilgileri, favoriler, izleme geçmişi/ilerlemesi ve tercihler uygulamanın yerel SQLite veritabanında saklanır. Sağlayıcı istekleri uygulamadan doğrudan yapılandırılan sağlayıcıya gider; Tamga tarafından işletilen bir servise bu veriler gönderilmez ve analitik/telemetri dışa aktarımı yoktur. İsteğe bağlı bağlantı tanılaması kullanıcı başlatınca çalışır: DNS/HTTP/API denetimlerini yapılandırılmış sağlayıcıya yapar, Xtream ucunda kimlik doğrulaması yapabilir ve canlı akıştan en fazla 1 MiB örnek indirebilir. Sağlayıcı bu istekleri ve cihazın ağ adresini görebilir. Uygulama tanılama raporunu dışa aktarmıyor. Harici altyazı dosyaları oynatma için yerelde okunur, yüklenmez.
 
-TCL 65C735 ve telefon üzerinde fiziksel doğrulama yapılmadan bu cihazlardaki D-pad, Media3 yüzeyi ve akış uyumluluğu kesin kabul edilmemelidir. Servis bazlı gerçek Top 10 listeleri, gömülü Media3 altyazı track seçimi ve kapsamlı uygulama geneli TV odak denetimi tamamlanmış sayılmaz.
+Bulut eşitleme, üçüncü taraf depolama hesabı girişi, akış kaydı ve ödeme ile kilitlenen özellikler uygulanmamıştır.
