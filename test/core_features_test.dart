@@ -263,29 +263,29 @@ not a cue
   test('Continue groups M3U episode progress and isolates providers', () {
     final appDb = AppDb.openAt(':memory:');
     try {
-      final repo = ContentRepo(appDb.db);
+      final repo = ContentRepo(appDb);
       int addServer(String name) {
-        appDb.db.execute(
+        appDb.execute(
           'INSERT INTO servers(name,type) VALUES(?,?)',
           [name, SourceType.m3uUrl.name],
         );
-        return appDb.db.lastInsertRowId;
+        return appDb.lastInsertRowId;
       }
 
       final firstServer = addServer('One');
       final secondServer = addServer('Two');
       final categories = <int>[];
       for (final serverId in [firstServer, secondServer]) {
-        appDb.db.execute(
+        appDb.execute(
           'INSERT INTO categories(server_id,section,ext_id,name) VALUES(?,?,?,?)',
           [serverId, Section.series.name, 'series', 'Series'],
         );
-        categories.add(appDb.db.lastInsertRowId);
+        categories.add(appDb.lastInsertRowId);
       }
       final servers = [firstServer, secondServer];
       for (var serverIndex = 0; serverIndex < servers.length; serverIndex++) {
         for (var index = 0; index < 2; index++) {
-          appDb.db.execute(
+          appDb.execute(
             'INSERT INTO items(server_id,section,ext_id,category_id,name,name_norm,series_key,season_no,episode_no) '
             'VALUES(?,?,?,?,?,?,?,?,?)',
             [
