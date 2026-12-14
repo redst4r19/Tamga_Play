@@ -367,11 +367,29 @@ class _State extends ConsumerState<PlayerPage> {
     if (_usingMedia3 && media3Controller == null) return const SizedBox.expand();
     if (_usingMedia3) {
       final controller = media3Controller!;
-      final ratio = controller.value.aspectRatio;
+      final nativeRatio = controller.value.aspectRatio > 0
+          ? controller.value.aspectRatio
+          : 16 / 9;
+      final ratio = switch (aspect) {
+        AspectMode.r16x9 => 16 / 9,
+        AspectMode.r4x3 => 4 / 3,
+        _ => nativeRatio,
+      };
+      final fit = switch (aspect) {
+        AspectMode.fill || AspectMode.r16x9 || AspectMode.r4x3 => BoxFit.fill,
+        AspectMode.zoom => BoxFit.cover,
+        _ => BoxFit.contain,
+      };
       return Center(
-        child: AspectRatio(
-          aspectRatio: ratio > 0 ? ratio : 16 / 9,
-          child: media3.VideoPlayer(controller),
+        child: ClipRect(
+          child: FittedBox(
+            fit: fit,
+            child: SizedBox(
+              width: ratio * 720,
+              height: 720,
+              child: media3.VideoPlayer(controller),
+            ),
+          ),
         ),
       );
     }
@@ -524,6 +542,7 @@ class _State extends ConsumerState<PlayerPage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text('Motor: ${_usingMedia3 ? 'Media3' : 'libmpv'}'),
+            Text('Çözümleyici: ${_usingMedia3 ? 'Media3 otomatik' : ps.videoDecoder.label}'),
             Text('Çözünürlük: $resolution'),
             Text('Süre: ${_duration > Duration.zero ? fmtDuration(_duration) : 'Bilinmiyor'}'),
             Text('Konum: ${fmtDuration(_position)}'),
@@ -567,13 +586,9 @@ class _State extends ConsumerState<PlayerPage> {
         bottom: false,
         child: Row(children: [
           const BackButton(color: Colors.white),
-          Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
+          Expanded(child: Text('$title • ${_usingMedia3 ? 'Media3' : 'libmpv'}',
+              maxLines: 1, overflow: TextOverflow.ellipsis,
               style: const TextStyle(color: Colors.white, fontSize: 16))),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            child: Text(_usingMedia3 ? 'Media3' : 'libmpv • ${ps.videoDecoder.label}',
-                style: const TextStyle(color: Colors.white70, fontSize: 12)),
-          ),
           IconButton(
             tooltip: 'Oynatma bilgisi',
             icon: const Icon(Icons.info_outline, color: Colors.white),

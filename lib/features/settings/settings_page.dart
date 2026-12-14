@@ -118,7 +118,7 @@ class _State extends ConsumerState<SettingsPage> {
         ListTile(
           leading: const Icon(Icons.video_settings_outlined),
           title: const Text('Video çözümleme modu'),
-          subtitle: const Text('Siyah ekran için Android TV uyumluluk veya yazılım modunu deneyin. Oynatıcıyı yeniden açın.'),
+          subtitle: const Text('Yalnızca libmpv motorunda geçerlidir. Media3 çözümlemeyi kendisi seçer.'),
           trailing: DropdownButton<VideoDecoderMode>(
             value: VideoDecoderMode.values.firstWhere(
               (m) => m.name == s.read('video_decoder_mode'),
@@ -135,7 +135,7 @@ class _State extends ConsumerState<SettingsPage> {
         ),
         ListTile(
           title: const Text('Görüntü iyileştirme'),
-          subtitle: const Text('Cihaz zorlanırsa otomatik olarak bir alt seviyeye iner.'),
+          subtitle: const Text('Yalnızca libmpv motorunda uygulanır; cihaz zorlanırsa kalite düşürülür.'),
           trailing: DropdownButton<QualityProfile>(
             value: s.quality,
             items: [for (final q in QualityProfile.values) DropdownMenuItem(value: q, child: Text(q.label))],
