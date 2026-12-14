@@ -1,22 +1,27 @@
-# Tamga Play V1.4.1
+# Tamga Play V1.4.2
 
-V1.4.1, mevcut V1.3 kaynaklarını ve kullanıcı verisini koruyan bir test sürümüdür. M3U/Xtream sağlayıcıları, SQLite verisi, dizi→sezon→bölüm gruplaması, favoriler/geçmiş, temalar ve libmpv oynatımı korunur; Media3 ikinci motor olarak eklenmiştir.
+V1.4.2, mevcut V1.3 kaynaklarını ve kullanıcı verisini koruyan bir test sürümüdür. M3U/Xtream, SQLite verisi, dizi→sezon→bölüm gruplaması, favoriler/geçmiş, temalar ve libmpv korunur; Media3 ikinci oynatma yolu olarak kalır.
 
-## Android TV ve oynatıcı
+## Android TV
 
-- Otomatik motor, Android'in `FEATURE_LEANBACK` sistem özelliğini yerel kanal üzerinden sorgular. Android TV'de Media3, telefonlarda mevcut libmpv yolu seçilir. Motor seçimi yerel SQLite ayarıdır; oynatma sırasında motor değiştirilebilir.
-- TV kumandası için oynatıcı kontrolleri tek, odaklanabilir alt paneldedir. İlk Geri paneli kapatır; sonraki Geri oynatıcıdan çıkar. Sağlayıcı formunda alan seçimi ile düzenleme ayrıdır; OK düzenleme penceresini açar ve kapanınca odak alana döner.
-- Açılış ekranı sağlayıcı seçme/ekleme, bağlantı tanılama, ayarlar ve Android'de çıkış seçeneklerini sunar. Sağlayıcı seçimi yerel olarak hatırlanır.
-- Bağlantı tanılama DNS süresi, kaynak erişimi, Xtream API yanıtı ve en fazla 1 MiB / 15 saniyelik akış örneği ölçer. DNS zamanı indirme hızı olarak sunulmaz.
+- Otomatik motor, Android'in `FEATURE_LEANBACK` özelliğini sorgular. Android TV'de Media3, telefonlarda varsayılan olarak libmpv seçilir.
+- Poster ve canlı kanal kartı tek bir kumanda odak hedefidir. Kısa OK içeriği açar/önizlemeyi başlatır; yaklaşık 700 ms basılı OK favoriyi değiştirir. Uzun basış kısa OK işlemini ayrıca tetiklemez.
+- Canlı kanal listesi ve önizleme aynı Media3 oynatıcısını kullanır. Tam ekrana geçiş yeni oynatıcı açmaz; başka kanal seçilince önceki oynatıcı kapatılır.
+- Oynatıcı alt paneli etkileşimden sonra 10 saniye boyunca görünür, sonra gizlenir. Geri önce paneli, canlı önizlemede tam ekranı kapatır. Sağlayıcı formunda D-pad odaklanması metin düzenlemeyi başlatmaz; OK ayrı düzenleme penceresi açar.
+- Android TV video yüzeyi kullanılabilir görünüm alanına göre kırpılır. Yeşil/pikselli şeridin donanımdaki kaynağı fiziksel TCL doğrulaması olmadan kesinleştirilemez.
+
+## Altyazı ve görünüm
+
+Media3'te harici SRT/WebVTT dosyaları seçilebilir, açılıp kapatılabilir; dört yazı boyutu, dört renk, arka plan saydamlığı, kenarlık/gölge ve konum cihaz ayarlarında saklanır. Altyazı önizlemesi stil penceresinde gösterilir. Mevcut `video_player` API'si gömülü/HLS altyazı parçalarını listeleyip seçme olanağı vermediğinden bu parçalar kullanılabilir seçenek gibi gösterilmez. libmpv tarafında mevcut altyazı parçası seçimi korunur.
 
 ## Derleme ve doğrulama
 
-`flutter pub get`, `flutter analyze`, `flutter test` ve `flutter build apk --release` komutlarını çalıştırın. Android platform proje dosyaları üretildikten sonra `python3 tools/configure_android.py` Android TV launcher yapılandırmasını ve Leanback algılama kanalını ekler. GitHub Actions bu yapılandırmayı otomatik uygular; betik eksikse derleme başarısız olur.
+`flutter pub get`, `flutter analyze`, `flutter test` ve `flutter build apk --release` komutlarını çalıştırın. Android platform proje dosyaları üretildikten sonra `python3 tools/configure_android.py`, TV launcher yapılandırmasını ve Leanback algılama kanalını ekler. Betik eksikse Actions derlemesi başarısız olur.
 
-İş akışı V1.4.1 için sürüm/kodunu, Tamga Play etiketini, telefon `LAUNCHER` ve TV `LEANBACK_LAUNCHER` girişlerini, TV banner'ını, ikonu, internet iznini, APK imza geçerliliğini ve SHA-256 değerini denetler. Başarılı derlemede `Tamga-Play-V1.4.1.apk` Actions artifact'i olarak yayımlanır.
+Actions, V1.4.2 sürümünü/kodunu, Tamga Play etiketini, telefon `LAUNCHER` ve TV `LEANBACK_LAUNCHER` girişlerini, TV banner'ını, ikonu, internet iznini, APK imza bütünlüğünü ve SHA-256 değerini denetler. Başarılı derlemede `Tamga-Play-V1.4.2.apk` artifact olarak sunulur.
 
 ## Sınırlar
 
-Actions artifact'i test amaçlıdır; depoda üretim imzalama sertifikası/GitHub imzalama sırrı bulunmuyor. İmza bütünlüğü kontrolü, uygulamanın Android tarafından imzalı bulunmasını doğrular; sertifikanın üretim sertifikası olduğunu kanıtlamaz. Üretim sürümü, güncelleme yükleyicisi veya sertifika eşleştirmesi bu dalda etkinleştirilmemiştir.
+Actions APK'sı test amaçlıdır. Depoda üretim imzalama sertifikası/GitHub imzalama sırrı bulunmuyor; imza bütünlüğü doğrulaması üretim sertifikası olduğunu kanıtlamaz. Uygulama kimliği ve imza parmak izi her Actions derlemesinde ayrıca raporlanır; mevcut debug imzası Google Play/üretim güncellemesi için güvence değildir. Üretim güncelleme yükleyicisi etkinleştirilmemiştir.
 
-Media3 gömülü altyazı parçası seçimini sunmuyor; harici altyazı desteği vardır. Servis bazlı gerçek Top 10 listeleri, tam uygulama TV odak denetimi ve gerçek TCL/telefon testleri tamamlanmamıştır. Donanım doğrulaması hedef cihazlarda ayrıca yapılmalıdır.
+TCL 65C735 ve telefon üzerinde fiziksel doğrulama yapılmadan bu cihazlardaki D-pad, Media3 yüzeyi ve akış uyumluluğu kesin kabul edilmemelidir. Servis bazlı gerçek Top 10 listeleri, gömülü Media3 altyazı track seçimi ve kapsamlı uygulama geneli TV odak denetimi tamamlanmış sayılmaz.

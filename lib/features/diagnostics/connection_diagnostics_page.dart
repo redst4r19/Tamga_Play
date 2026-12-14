@@ -217,7 +217,7 @@ class _ConnectionDiagnosticsPageState extends State<ConnectionDiagnosticsPage> {
     final watch = Stopwatch()..start();
     try {
       final request = await client.getUrl(uri).timeout(const Duration(seconds: 8));
-      request.headers.set('User-Agent', 'TamgaPlay/1.4.1');
+      request.headers.set('User-Agent', 'TamgaPlay/1.4.2');
       final response = await request.close().timeout(const Duration(seconds: 8));
       watch.stop();
       _set('HTTP/TLS', 'HTTP ${response.statusCode} • ilk yanıt ${watch.elapsedMilliseconds} ms');

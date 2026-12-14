@@ -123,6 +123,7 @@ jobs:
             fi
           }
           require_line "application-label:'Tamga Play'" diagnostics/badging.txt
+          require_line "package: name='com.example.iptv_player'" diagnostics/badging.txt
           require_line "launchable-activity:" diagnostics/badging.txt
           require_line "leanback-launchable-activity:" diagnostics/badging.txt
           require_line "application-icon-" diagnostics/badging.txt
@@ -131,8 +132,8 @@ jobs:
             require_line "versionCode='14'" diagnostics/badging.txt
             require_line "versionName='1.3.0'" diagnostics/badging.txt
           else
-            require_line "versionCode='16'" diagnostics/badging.txt
-            require_line "versionName='1.4.1'" diagnostics/badging.txt
+            require_line "versionCode='17'" diagnostics/badging.txt
+            require_line "versionName='1.4.2'" diagnostics/badging.txt
           fi
           grep -Eq 'LEANBACK_LAUNCHER|LAUNCHER' diagnostics/manifest.txt
           application_line=$(grep -F "application: label='Tamga Play' " diagnostics/badging.txt)
@@ -151,14 +152,14 @@ jobs:
           if [ "$GITHUB_REF_NAME" = "tamga-play-v1.3" ]; then
             APK_NAME=Tamga-Play-V1.3.apk
           else
-            APK_NAME=Tamga-Play-V1.4.1.apk
+            APK_NAME=Tamga-Play-V1.4.2.apk
           fi
           cp "$APK" "release/$APK_NAME"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Tamga-Play-${{ github.ref_name == 'tamga-play-v1.3' && 'V1.3' || 'V1.4.1' }}-APK
+          name: Tamga-Play-${{ github.ref_name == 'tamga-play-v1.3' && 'V1.3' || 'V1.4.2' }}-APK
           path: release/Tamga-Play-V1.*.apk
           if-no-files-found: error
           retention-days: 30
