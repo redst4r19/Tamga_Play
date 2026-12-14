@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 
 import '../../core/models.dart';
 import '../../data/api/xtream_client.dart';
@@ -29,6 +30,7 @@ class _ConnectionDiagnosticsPageState extends State<ConnectionDiagnosticsPage> {
   };
 
   HttpClient? _activeClient;
+  http.Client? _activeApiClient;
   StreamSubscription<List<int>>? _activeSubscription;
   Completer<void>? _sampleFinished;
   bool _running = false, _cancelled = false, _cancelling = false;
@@ -68,14 +70,24 @@ class _ConnectionDiagnosticsPageState extends State<ConnectionDiagnosticsPage> {
     if (!_cancelled) {
       if (widget.server.type == SourceType.xtream) {
         final apiWatch = Stopwatch()..start();
+        final client = http.Client();
+        _activeApiClient = client;
         try {
-          await XtreamClient.of(widget.server).authenticate(
+          await XtreamClient(
+            widget.server.url ?? '',
+            widget.server.username ?? '',
+            widget.server.password ?? '',
+            client: client,
+          ).authenticate(
             timeout: const Duration(seconds: 12),
           );
           apiWatch.stop();
           _set('Xtream API', 'Yanıt verdi • ${apiWatch.elapsedMilliseconds} ms');
         } catch (_) {
           _set('Xtream API', 'Yanıt alınamadı • adres, bağlantı veya hesap bilgilerini denetleyin');
+        } finally {
+          client.close();
+          _activeApiClient = null;
         }
       } else {
         _set('Xtream API', 'Uygulanamaz • bu kaynak Xtream değil');
@@ -83,7 +95,8 @@ class _ConnectionDiagnosticsPageState extends State<ConnectionDiagnosticsPage> {
     }
     if (!_cancelled && entry != null) {
       await _measureStream(entry);
-    } else if (entry == null) {
+    } else if (!_cancelled && entry == null) {
+      await _probeEndpoint(probeUri);
       _set('Akış örneği indirme', 'Bilinmiyor • canlı akış bulunamadı');
     }
     if (mounted) setState(() {
@@ -125,6 +138,7 @@ class _ConnectionDiagnosticsPageState extends State<ConnectionDiagnosticsPage> {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
     _activeClient = client;
     final watch = Stopwatch();
+    final responseWatch = Stopwatch()..start();
     try {
       final request = await client.getUrl(uri).timeout(const Duration(seconds: 8));
       for (final header in entry.httpHeaders.entries) {
@@ -134,7 +148,8 @@ class _ConnectionDiagnosticsPageState extends State<ConnectionDiagnosticsPage> {
         request.headers.set('User-Agent', 'TamgaPlay/1.4');
       }
       final response = await request.close().timeout(const Duration(seconds: 8));
-      _set('HTTP/TLS', 'HTTP ${response.statusCode}');
+      responseWatch.stop();
+      _set('HTTP/TLS', 'HTTP ${response.statusCode} • ilk yanıt ${responseWatch.elapsedMilliseconds} ms');
       if (response.statusCode < 200 || response.statusCode >= 300) {
         _set('Akış örneği indirme', 'Bilinmiyor • HTTP ${response.statusCode}');
         return;
@@ -196,8 +211,28 @@ class _ConnectionDiagnosticsPageState extends State<ConnectionDiagnosticsPage> {
     }
   }
 
+  Future<void> _probeEndpoint(Uri uri) async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+    _activeClient = client;
+    final watch = Stopwatch()..start();
+    try {
+      final request = await client.getUrl(uri).timeout(const Duration(seconds: 8));
+      request.headers.set('User-Agent', 'TamgaPlay/1.4.1');
+      final response = await request.close().timeout(const Duration(seconds: 8));
+      watch.stop();
+      _set('HTTP/TLS', 'HTTP ${response.statusCode} • ilk yanıt ${watch.elapsedMilliseconds} ms');
+    } on TimeoutException {
+      _set('HTTP/TLS', 'Zaman aşımı');
+    } catch (_) {
+      _set('HTTP/TLS', 'Bağlantı kurulamadı');
+    } finally {
+      _activeClient = null;
+      client.close(force: true);
+    }
+  }
+
   void _set(String key, String value) {
-    if (!mounted) return;
+    if (!mounted || _cancelled) return;
     setState(() => _results[key] = value);
   }
 
@@ -207,6 +242,8 @@ class _ConnectionDiagnosticsPageState extends State<ConnectionDiagnosticsPage> {
     await _activeSubscription?.cancel();
     if (!(_sampleFinished?.isCompleted ?? true)) _sampleFinished?.complete();
     _activeClient?.close(force: true);
+    _activeApiClient?.close();
+    _activeApiClient = null;
     if (mounted) {
       setState(() {
         _results['Akış örneği indirme'] = 'İptal edildi';
@@ -218,6 +255,7 @@ class _ConnectionDiagnosticsPageState extends State<ConnectionDiagnosticsPage> {
   void dispose() {
     _activeSubscription?.cancel();
     _activeClient?.close(force: true);
+    _activeApiClient?.close();
     super.dispose();
   }
 
@@ -228,7 +266,7 @@ class _ConnectionDiagnosticsPageState extends State<ConnectionDiagnosticsPage> {
           padding: const EdgeInsets.all(16),
           children: [
             Text(
-              'DNS süresi indirme hızı değildir. Akış örneği, eşzamanlı canlı yayından en fazla 1 MiB indirir ve 15 saniyede durur.',
+              'DNS süresi indirme hızı değildir. HTTP/TLS ölçümü ilk yanıt süresidir; akış hızı en fazla 1 MiB ve 15 saniyelik örnekle ölçülür.',
               style: Theme.of(context).textTheme.bodyMedium,
             ),
             const SizedBox(height: 12),

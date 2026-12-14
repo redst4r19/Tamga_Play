@@ -18,13 +18,13 @@ enum PlaybackEngine { media3, libmpv }
 PlaybackEngine choosePlaybackEngine({
   required PlaybackEnginePreference preference,
   required bool isAndroid,
-  required bool directionalNavigation,
+  required bool isAndroidTv,
 }) =>
     switch (preference) {
       PlaybackEnginePreference.media3 =>
         isAndroid ? PlaybackEngine.media3 : PlaybackEngine.libmpv,
       PlaybackEnginePreference.libmpv => PlaybackEngine.libmpv,
-      PlaybackEnginePreference.auto => isAndroid && directionalNavigation
+      PlaybackEnginePreference.auto => isAndroid && isAndroidTv
           ? PlaybackEngine.media3
           : PlaybackEngine.libmpv,
     };

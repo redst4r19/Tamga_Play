@@ -102,6 +102,11 @@ class PlayerService {
     );
   }
 
+  Future<void> stop() async {
+    _current = null;
+    await player.stop();
+  }
+
   Map<String, String> _headers(PlayEntry entry) => {
         ...entry.httpHeaders,
         if (!entry.httpHeaders.keys.any((key) => key.toLowerCase() == 'user-agent'))

@@ -103,12 +103,12 @@ void main() {
     );
   });
 
-  test('Media3 auto preference favors directional Android TV only', () {
+  test('Media3 auto preference uses Android TV platform detection', () {
     expect(
       choosePlaybackEngine(
         preference: PlaybackEnginePreference.auto,
         isAndroid: true,
-        directionalNavigation: true,
+        isAndroidTv: true,
       ),
       PlaybackEngine.media3,
     );
@@ -116,7 +116,7 @@ void main() {
       choosePlaybackEngine(
         preference: PlaybackEnginePreference.auto,
         isAndroid: true,
-        directionalNavigation: false,
+        isAndroidTv: false,
       ),
       PlaybackEngine.libmpv,
     );
@@ -124,7 +124,15 @@ void main() {
       choosePlaybackEngine(
         preference: PlaybackEnginePreference.media3,
         isAndroid: false,
-        directionalNavigation: true,
+        isAndroidTv: true,
+      ),
+      PlaybackEngine.libmpv,
+    );
+    expect(
+      choosePlaybackEngine(
+        preference: PlaybackEnginePreference.libmpv,
+        isAndroid: true,
+        isAndroidTv: true,
       ),
       PlaybackEngine.libmpv,
     );

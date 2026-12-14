@@ -11,6 +11,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../../core/models.dart';
+import '../../core/device_profile.dart';
 import '../../core/playback_engine.dart';
 import '../../core/providers.dart';
 import '../../core/util/text.dart';
@@ -36,7 +37,7 @@ class PlayerPage extends ConsumerStatefulWidget {
 class _State extends ConsumerState<PlayerPage> {
   late final repo = ref.read(repoProvider);
   late final PlayerService ps;
-  late final PlaybackEnginePreference _enginePreference;
+  late PlaybackEnginePreference _enginePreference;
   late PlaybackEngine _engine;
   media3.VideoPlayerController? _media3;
   List<media3.VideoAudioTrack> _media3AudioTracks = [];
@@ -52,6 +53,10 @@ class _State extends ConsumerState<PlayerPage> {
   Timer? _hide;
   final _subs = <StreamSubscription<dynamic>>[];
   final _focus = FocusNode();
+  final _controlsFocus = FocusNode(debugLabel: 'player-controls');
+  final _firstControlFocus = FocusNode(debugLabel: 'player-controls-first');
+  bool _androidTv = false;
+  bool _controlsHaveFocus = false;
   int _lastSave = 0;
   double _preMute = 100;
 
@@ -86,11 +91,11 @@ class _State extends ConsumerState<PlayerPage> {
   }
 
   Future<void> _boot() async {
+    _androidTv = await isAndroidTvDevice();
     _engine = choosePlaybackEngine(
       preference: _enginePreference,
       isAndroid: Platform.isAndroid,
-      directionalNavigation:
-          MediaQuery.navigationModeOf(context) == NavigationMode.directional,
+      isAndroidTv: _androidTv,
     );
     if (_usingMedia3) {
       try {
@@ -115,6 +120,79 @@ class _State extends ConsumerState<PlayerPage> {
       await ps.open(entry, start: widget.start);
     }
     _poke();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && controls) _firstControlFocus.requestFocus();
+    });
+  }
+
+  Future<void> _selectEnginePreference(PlaybackEnginePreference preference) async {
+    final previous = _enginePreference;
+    _enginePreference = preference;
+    ref.read(settingsProvider).playbackEngine = preference;
+    final target = choosePlaybackEngine(
+      preference: preference,
+      isAndroid: Platform.isAndroid,
+      isAndroidTv: _androidTv,
+    );
+    if (target != _engine && !await _switchEngine(target)) {
+      _enginePreference = previous;
+      ref.read(settingsProvider).playbackEngine = previous;
+    }
+    if (mounted) setState(() {});
+  }
+
+  Future<bool> _switchEngine(PlaybackEngine target) async {
+    if (target == _engine) return true;
+    final previous = _engine;
+    final position = _position;
+    final wasPlaying = _usingMedia3
+        ? (_media3?.value.isPlaying ?? true)
+        : ps.player.state.playing;
+    if (_usingMedia3) {
+      await _disposeMedia3();
+    } else {
+      await ps.stop();
+    }
+    _engine = target;
+    if (mounted) setState(() => buffering = true);
+    try {
+      if (target == PlaybackEngine.media3) {
+        await _openMedia3(entry, position);
+        if (!wasPlaying) await _media3?.pause();
+      } else {
+        await _bootMpv();
+        await ps.open(entry, start: position);
+        if (!wasPlaying) await ps.player.pause();
+      }
+      if (mounted) setState(() => buffering = false);
+    } catch (error) {
+      _engine = previous;
+      var recovered = false;
+      try {
+        if (previous == PlaybackEngine.media3) {
+          await _openMedia3(entry, position);
+          if (!wasPlaying) await _media3?.pause();
+        } else {
+          await _bootMpv();
+          await ps.open(entry, start: position);
+          if (!wasPlaying) await ps.player.pause();
+        }
+        recovered = true;
+      } catch (_) {
+        // Keep the original error visible; don't hide a failed recovery.
+      }
+      if (mounted) {
+        setState(() {
+          buffering = false;
+          errorMessage = recovered
+              ? 'Motor değiştirilemedi; önceki motor sürdürüldü (${error.runtimeType}).'
+              : 'Motor değiştirilemedi ve önceki motor açılamadı (${error.runtimeType}).';
+        });
+      }
+      return false;
+    }
+    _poke();
+    return true;
   }
 
   Future<void> _bootMpv() async {
@@ -310,9 +388,30 @@ class _State extends ConsumerState<PlayerPage> {
   void _poke() {
     _hide?.cancel();
     if (!controls && mounted) setState(() => controls = true);
-    _hide = Timer(const Duration(seconds: 4), () {
-      if (mounted) setState(() => controls = false);
+    _scheduleHide();
+  }
+
+  void _scheduleHide() {
+    _hide?.cancel();
+    _hide = Timer(const Duration(seconds: 10), () {
+      if (mounted && !_controlsHaveFocus) _dismissControls();
     });
+  }
+
+  void _dismissControls() {
+    _hide?.cancel();
+    if (!mounted) return;
+    setState(() => controls = false);
+    _focus.requestFocus();
+  }
+
+  void _onControlsFocusChange(bool focused) {
+    _controlsHaveFocus = focused;
+    if (focused) {
+      _hide?.cancel();
+    } else if (controls) {
+      _scheduleHide();
+    }
   }
 
   // ───────────── Klavye / kumanda ─────────────
@@ -321,17 +420,33 @@ class _State extends ConsumerState<PlayerPage> {
     final k = e.logicalKey;
     final live = entry.live;
 
+    if (k == LogicalKeyboardKey.escape || k == LogicalKeyboardKey.goBack) {
+      if (controls) {
+        _dismissControls();
+      } else {
+        Navigator.maybePop(context);
+      }
+      return KeyEventResult.handled;
+    }
+    if (!_focus.hasPrimaryFocus) return KeyEventResult.ignored;
+
     void seek(int secs) {
       _seek(_position + Duration(seconds: secs));
     }
 
     void volume(double d) => _changeVolume(d);
 
-    if (k == LogicalKeyboardKey.space ||
-        k == LogicalKeyboardKey.enter ||
-        k == LogicalKeyboardKey.select ||
-        k == LogicalKeyboardKey.mediaPlayPause) {
+    if (k == LogicalKeyboardKey.space || k == LogicalKeyboardKey.mediaPlayPause) {
       _togglePlayback();
+    } else if (k == LogicalKeyboardKey.enter || k == LogicalKeyboardKey.select) {
+      if (!controls) {
+        _poke();
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _firstControlFocus.requestFocus();
+        });
+      } else {
+        _firstControlFocus.requestFocus();
+      }
     } else if (k == LogicalKeyboardKey.arrowLeft || k == LogicalKeyboardKey.mediaRewind) {
       if (!live) seek(-10);
     } else if (k == LogicalKeyboardKey.arrowRight || k == LogicalKeyboardKey.mediaFastForward) {
@@ -352,12 +467,15 @@ class _State extends ConsumerState<PlayerPage> {
       } else {
         _changeVolume(_preMute - v);
       }
-    } else if (k == LogicalKeyboardKey.escape || k == LogicalKeyboardKey.goBack) {
-      Navigator.maybePop(context);
     } else {
       return KeyEventResult.ignored;
     }
     _poke();
+    if (_focus.hasPrimaryFocus) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && controls) _firstControlFocus.requestFocus();
+      });
+    }
     return KeyEventResult.handled;
   }
 
@@ -441,34 +559,59 @@ class _State extends ConsumerState<PlayerPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.black,
-      body: Focus(
-        focusNode: _focus,
-        autofocus: true,
-        onKeyEvent: _onKey,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () {
-            if (controls) {
-              setState(() => controls = false);
-            } else {
-              _poke();
-            }
-          },
-          child: Stack(fit: StackFit.expand, children: [
-            _video(),
-            if (buffering) const Center(child: CircularProgressIndicator()),
-            if (errorMessage != null)
-              Center(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(8)),
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Text(errorMessage!, style: const TextStyle(color: Colors.white)),
+      body: PopScope<void>(
+        canPop: !controls,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && controls) _dismissControls();
+        },
+        child: Focus(
+          focusNode: _focus,
+          autofocus: true,
+          onKeyEvent: _onKey,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              if (controls) {
+                _dismissControls();
+              } else {
+                _poke();
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (mounted) _firstControlFocus.requestFocus();
+                });
+              }
+            },
+            child: Stack(fit: StackFit.expand, children: [
+              _video(),
+              if (buffering) const Center(child: CircularProgressIndicator()),
+              if (errorMessage != null)
+                Center(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: Colors.black87,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Text(errorMessage!, style: const TextStyle(color: Colors.white)),
+                    ),
                   ),
                 ),
-              ),
-            if (controls) _overlay(),
-          ]),
+              if (controls)
+                Positioned(
+                  left: 12,
+                  right: 12,
+                  bottom: 8,
+                  child: Focus(
+                    focusNode: _controlsFocus,
+                    onFocusChange: _onControlsFocusChange,
+                    child: FocusTraversalGroup(
+                      policy: ReadingOrderTraversalPolicy(),
+                      child: _overlay(),
+                    ),
+                  ),
+                ),
+            ]),
+          ),
         ),
       ),
     );
@@ -492,6 +635,10 @@ class _State extends ConsumerState<PlayerPage> {
       if (track.language?.isNotEmpty ?? false) track.language!,
     ];
     return parts.isEmpty ? 'Ses parçası' : parts.join(' • ');
+  }
+
+  Future<void> _selectMedia3AudioTrack(String id) async {
+    await _media3?.selectAudioTrack(id);
   }
 
   Future<void> _onMedia3SubMenu(String value) async {
@@ -523,6 +670,7 @@ class _State extends ConsumerState<PlayerPage> {
   }
 
   Future<void> _showDiagnostics() async {
+    _hide?.cancel();
     final controller = _media3;
     final size = _usingMedia3
         ? controller?.value.size
@@ -559,145 +707,235 @@ class _State extends ConsumerState<PlayerPage> {
         ],
       ),
     );
+    if (mounted) _poke();
   }
 
-  Widget _menu<T>(IconData icon, String tip, List<PopupMenuEntry<T>> items, void Function(T) onSel) =>
+  Widget _menu<T>(
+    IconData icon,
+    String tip,
+    List<PopupMenuEntry<T>> items,
+    FutureOr<void> Function(T) onSel,
+  ) =>
       PopupMenuButton<T>(
         tooltip: tip,
         icon: Icon(icon, color: Colors.white),
         itemBuilder: (_) => items,
-        onSelected: (v) {
-          onSel(v);
-          _poke();
+        onOpened: () => _hide?.cancel(),
+        onCanceled: _poke,
+        onSelected: (v) async {
+          _hide?.cancel();
+          await onSel(v);
+          if (mounted) _poke();
         },
       );
 
   Widget _overlay() {
-    final live = entry.live;
     final title = entry.epTitle != null ? '${entry.title} — ${entry.epTitle}' : entry.title;
-    final tracks = _usingMedia3 ? null : ps.player.state.tracks;
+    final tracks = ps.player.state.tracks;
 
-    final top = Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
-            colors: [Colors.black87, Colors.transparent]),
-      ),
-      child: SafeArea(
-        bottom: false,
-        child: Row(children: [
-          const BackButton(color: Colors.white),
-          Expanded(child: Text('$title • ${_usingMedia3 ? 'Media3' : 'libmpv'}',
-              maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white, fontSize: 16))),
-          IconButton(
-            tooltip: 'Oynatma bilgisi',
-            icon: const Icon(Icons.info_outline, color: Colors.white),
-            onPressed: _showDiagnostics,
-          ),
-          // Ses parçası (dublaj / orijinal dil) — anlık geçiş
-          if (_usingMedia3)
-            _menu<String>(Icons.audiotrack, 'Ses', [
-              if (_media3AudioTracks.isEmpty)
-                const PopupMenuItem(enabled: false, child: Text('Parça bilgisi yok')),
-              for (final t in _media3AudioTracks)
-                PopupMenuItem(value: t.id, child: Text(_media3TrackName(t))),
-            ], (id) => _media3?.selectAudioTrack(id))
-          else
-            _menu<AudioTrack>(Icons.audiotrack, 'Ses',
-                [for (final t in tracks!.audio) PopupMenuItem(value: t, child: Text(_trackName(t)))],
-                ps.player.setAudioTrack),
-          // Altyazı
-          if (_usingMedia3)
-            _menu<String>(Icons.subtitles_outlined, 'Altyazı', [
-              const PopupMenuItem(enabled: false, child: Text('Gömülü altyazı seçimi desteklenmiyor')),
-              const PopupMenuItem(value: 'file', child: Text('Harici SRT/VTT yükle…')),
-              const PopupMenuItem(value: 'clear', child: Text('Altyazıyı kapat')),
-            ], _onMedia3SubMenu)
-          else
-            _menu<Object>(Icons.subtitles_outlined, 'Altyazı', [
-              for (final t in tracks!.subtitle) PopupMenuItem<Object>(value: t, child: Text(_trackName(t))),
-              const PopupMenuDivider(),
-              const PopupMenuItem<Object>(value: 'file', child: Text('Harici altyazı yükle…')),
-              const PopupMenuItem<Object>(value: 'minus', child: Text('Gecikme −0,5 sn')),
-              const PopupMenuItem<Object>(value: 'plus', child: Text('Gecikme +0,5 sn')),
-              const PopupMenuItem<Object>(value: 'style', child: Text('Renk ve boyut…')),
-            ], _onSubMenu),
-          _menu<AspectMode>(Icons.aspect_ratio, 'En-boy oranı', [
-            for (final m in AspectMode.values)
-              CheckedPopupMenuItem(value: m, checked: m == aspect, child: Text(m.label)),
-          ], (m) => setState(() => aspect = m)),
-          if (!_usingMedia3)
-          _menu<QualityProfile>(Icons.auto_fix_high, 'Görüntü iyileştirme', [
-            for (final q in QualityProfile.values)
-              CheckedPopupMenuItem(value: q, checked: q == ps.quality, child: Text(q.label)),
-          ], (q) async {
-            await ps.applyQuality(q);
-            ref.read(settingsProvider).quality = q;
-            if (mounted) setState(() {});
-          }),
-        ]),
-      ),
-    );
-
-    final media3Controller = _media3;
-    Widget playBtn() => _usingMedia3 && media3Controller != null
-        ? ValueListenableBuilder<media3.VideoPlayerValue>(
-            valueListenable: media3Controller,
-            builder: (c, value, _) => IconButton(
-              iconSize: 40,
-              color: Colors.white,
-              icon: Icon(value.isPlaying ? Icons.pause_circle : Icons.play_circle),
-              onPressed: _togglePlayback,
-            ),
-          )
-        : StreamBuilder<bool>(
-            stream: ps.player.stream.playing,
-            initialData: ps.player.state.playing,
-            builder: (c, s) => IconButton(
-              iconSize: 40,
-              color: Colors.white,
-              icon: Icon((s.data ?? false) ? Icons.pause_circle : Icons.play_circle),
-              onPressed: _togglePlayback,
-            ),
-          );
-
-    final bottom = Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(begin: Alignment.bottomCenter, end: Alignment.topCenter,
-            colors: [Colors.black87, Colors.transparent]),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          if (!live) _seekBar(),
-          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            if (live)
-              IconButton(color: Colors.white, tooltip: 'Önceki kanal', icon: const Icon(Icons.skip_previous),
-                  onPressed: index > 0 ? () => _go(index - 1) : null),
-            if (!live)
-              IconButton(color: Colors.white, tooltip: '10 sn geri', icon: const Icon(Icons.replay_10),
-                  onPressed: () => _seek(_position - const Duration(seconds: 10))),
-            playBtn(),
-            if (!live)
-              IconButton(color: Colors.white, tooltip: '10 sn ileri', icon: const Icon(Icons.forward_10),
-                  onPressed: () => _seek(_position + const Duration(seconds: 10))),
-            if (live)
-              IconButton(color: Colors.white, tooltip: 'Sonraki kanal', icon: const Icon(Icons.skip_next),
-                  onPressed: _hasNext ? () => _go(index + 1) : null),
-            if (!live && showNext) ...[
-              const SizedBox(width: 16),
-              FilledButton.icon(
-                onPressed: () => _go(index + 1),
-                icon: const Icon(Icons.skip_next),
-                label: const Text('Sonraki bölüm'),
+    Widget actionRow() => SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(children: [
+            if (entry.live)
+              IconButton(
+                tooltip: 'Önceki kanal',
+                icon: const Icon(Icons.skip_previous),
+                onPressed: index > 0 ? () => _go(index - 1) : null,
+              )
+            else
+              IconButton(
+                tooltip: '10 saniye geri',
+                icon: const Icon(Icons.replay_10),
+                onPressed: _duration > Duration.zero
+                    ? () => _seek(_position - const Duration(seconds: 10))
+                    : null,
               ),
-            ],
+            IconButton(
+              tooltip: 'Sesi azalt',
+              icon: const Icon(Icons.volume_down),
+              onPressed: () => _changeVolume(-5),
+            ),
+            if (_usingMedia3 && _media3 != null)
+              ValueListenableBuilder<media3.VideoPlayerValue>(
+                valueListenable: _media3!,
+                builder: (context, value, _) => IconButton(
+                  focusNode: _firstControlFocus,
+                  tooltip: value.isPlaying ? 'Duraklat' : 'Oynat',
+                  iconSize: 36,
+                  icon: Icon(value.isPlaying ? Icons.pause_circle : Icons.play_circle),
+                  onPressed: _togglePlayback,
+                ),
+              )
+            else
+              StreamBuilder<bool>(
+                stream: ps.player.stream.playing,
+                initialData: ps.player.state.playing,
+                builder: (context, snapshot) => IconButton(
+                  focusNode: _firstControlFocus,
+                  tooltip: (snapshot.data ?? false) ? 'Duraklat' : 'Oynat',
+                  iconSize: 36,
+                  icon: Icon((snapshot.data ?? false)
+                      ? Icons.pause_circle
+                      : Icons.play_circle),
+                  onPressed: _togglePlayback,
+                ),
+              ),
+            if (entry.live)
+              IconButton(
+                tooltip: 'Sonraki kanal',
+                icon: const Icon(Icons.skip_next),
+                onPressed: _hasNext ? () => _go(index + 1) : null,
+              )
+            else
+              IconButton(
+                tooltip: '10 saniye ileri',
+                icon: const Icon(Icons.forward_10),
+                onPressed: _duration > Duration.zero
+                    ? () => _seek(_position + const Duration(seconds: 10))
+                    : null,
+              ),
+            _menu<PlaybackEnginePreference>(
+              Icons.settings_input_component_outlined,
+              'Oynatma motoru',
+              [
+                for (final preference in PlaybackEnginePreference.values)
+                  CheckedPopupMenuItem(
+                    value: preference,
+                    checked: preference == _enginePreference,
+                    child: Text(preference.label),
+                  ),
+              ],
+              _selectEnginePreference,
+            ),
+            if (_usingMedia3)
+              _menu<String>(Icons.audiotrack, 'Ses parçası', [
+                if (_media3AudioTracks.isEmpty)
+                  const PopupMenuItem(enabled: false, child: Text('Parça bilgisi yok')),
+                for (final track in _media3AudioTracks)
+                  PopupMenuItem(value: track.id, child: Text(_media3TrackName(track))),
+              ], _selectMedia3AudioTrack)
+            else
+              _menu<AudioTrack>(Icons.audiotrack, 'Ses parçası', [
+                if (tracks.audio.isEmpty)
+                  const PopupMenuItem(enabled: false, child: Text('Parça bilgisi yok')),
+                for (final track in tracks.audio)
+                  PopupMenuItem(value: track, child: Text(_trackName(track))),
+              ], ps.player.setAudioTrack),
+            if (_usingMedia3)
+              _menu<String>(Icons.subtitles_outlined, 'Altyazı', [
+                const PopupMenuItem(
+                  enabled: false,
+                  child: Text('Gömülü altyazı seçimi desteklenmiyor'),
+                ),
+                const PopupMenuItem(value: 'file', child: Text('Harici SRT/VTT yükle…')),
+                const PopupMenuItem(value: 'clear', child: Text('Altyazıyı kapat')),
+              ], _onMedia3SubMenu)
+            else
+              _menu<Object>(Icons.subtitles_outlined, 'Altyazı', [
+                for (final track in tracks.subtitle)
+                  PopupMenuItem<Object>(value: track, child: Text(_trackName(track))),
+                const PopupMenuDivider(),
+                const PopupMenuItem<Object>(value: 'file', child: Text('Harici altyazı yükle…')),
+                const PopupMenuItem<Object>(value: 'minus', child: Text('Gecikme −0,5 sn')),
+                const PopupMenuItem<Object>(value: 'plus', child: Text('Gecikme +0,5 sn')),
+                const PopupMenuItem<Object>(value: 'style', child: Text('Renk ve boyut…')),
+              ], _onSubMenu),
+            _menu<AspectMode>(Icons.aspect_ratio, 'Görüntü oranı', [
+              for (final mode in AspectMode.values)
+                CheckedPopupMenuItem(
+                  value: mode,
+                  checked: mode == aspect,
+                  child: Text(mode.label),
+                ),
+            ], (mode) => setState(() => aspect = mode)),
+            if (!_usingMedia3)
+              _menu<VideoDecoderMode>(Icons.memory, 'Çözümleyici', [
+                for (final mode in VideoDecoderMode.values)
+                  CheckedPopupMenuItem(
+                    value: mode,
+                    checked: mode == ps.videoDecoder,
+                    child: Text(mode.label),
+                  ),
+              ], (mode) {
+                ref.read(settingsProvider).write('video_decoder_mode', mode.name);
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Çözümleyici tercihi sonraki libmpv açılışında uygulanır.')),
+                );
+              }),
+            if (!_usingMedia3)
+              _menu<QualityProfile>(Icons.auto_fix_high, 'Görüntü iyileştirme', [
+                for (final quality in QualityProfile.values)
+                  CheckedPopupMenuItem(
+                    value: quality,
+                    checked: quality == ps.quality,
+                    child: Text(quality.label),
+                  ),
+              ], (quality) async {
+                await ps.applyQuality(quality);
+                ref.read(settingsProvider).quality = quality;
+                if (mounted) setState(() {});
+              }),
+            if (!entry.live && showNext)
+              IconButton(
+                tooltip: 'Sonraki bölüm',
+                icon: const Icon(Icons.skip_next),
+                onPressed: () => _go(index + 1),
+              ),
+            IconButton(
+              tooltip: 'Sesi artır',
+              icon: const Icon(Icons.volume_up),
+              onPressed: () => _changeVolume(5),
+            ),
           ]),
-        ]),
+        );
+
+    return SafeArea(
+      top: false,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxHeight: 140),
+        child: Material(
+          color: Colors.black.withValues(alpha: .82),
+          borderRadius: BorderRadius.circular(14),
+          child: Theme(
+            data: Theme.of(context).copyWith(
+              iconButtonTheme: IconButtonThemeData(
+                style: IconButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  focusColor: Colors.white24,
+                ),
+              ),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                SizedBox(
+                  height: 32,
+                  child: Row(children: [
+                    Expanded(
+                      child: Text(
+                        '$title • ${_usingMedia3 ? 'Media3' : 'libmpv'}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: Colors.white, fontSize: 14),
+                      ),
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      tooltip: 'Oynatma bilgisi',
+                      icon: const Icon(Icons.info_outline, color: Colors.white, size: 20),
+                      onPressed: _showDiagnostics,
+                    ),
+                  ]),
+                ),
+                if (!entry.live) SizedBox(height: 34, child: _seekBar()),
+                if (entry.live) const SizedBox(height: 8),
+                SizedBox(height: 46, child: actionRow()),
+              ]),
+            ),
+          ),
+        ),
       ),
     );
-
-    return Column(children: [top, const Spacer(), bottom]);
   }
 
   Widget _seekBar() {
@@ -705,12 +943,15 @@ class _State extends ConsumerState<PlayerPage> {
       final maxMs = dur.inMilliseconds <= 0 ? 1 : dur.inMilliseconds;
       return Row(children: [
         const SizedBox(width: 12),
-        Text(fmtDuration(pos), style: const TextStyle(color: Colors.white)),
+        Text(dur > Duration.zero ? fmtDuration(pos) : 'Bilinmiyor',
+            style: const TextStyle(color: Colors.white)),
         Expanded(
           child: Slider(
             value: pos.inMilliseconds.clamp(0, maxMs).toDouble(),
             max: maxMs.toDouble(),
-            onChanged: (v) => _seek(Duration(milliseconds: v.round())),
+            onChanged: dur > Duration.zero
+                ? (v) => _seek(Duration(milliseconds: v.round()))
+                : null,
           ),
         ),
         Text(dur > Duration.zero ? fmtDuration(dur) : 'Bilinmiyor',
