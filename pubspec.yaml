@@ -1,7 +1,7 @@
 name: iptv_player
 description: Hafif, hızlı IPTV ve yerel medya oynatıcı.
 publish_to: none
-version: 1.3.0+14
+version: 1.4.0+15
 
 environment:
   sdk: ">=3.4.0 <4.0.0"

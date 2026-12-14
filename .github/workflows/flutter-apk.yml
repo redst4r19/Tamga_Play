@@ -1,10 +1,11 @@
-name: Tamga Play V1.3 APK Build
+name: Tamga Play APK Build
 
 on:
   workflow_dispatch:
   push:
     branches:
       - tamga-play-v1.3
+      - redst4r19-tamga-play-v1-4
 
 permissions:
   contents: read
@@ -115,16 +116,36 @@ jobs:
           "$AAPT" dump xmltree "$APK" AndroidManifest.xml > diagnostics/manifest.txt
           unzip -l "$APK" > diagnostics/apk-files.txt
           sha256sum "$APK" > diagnostics/sha256.txt
-          grep -E 'package:|application-label|launchable-activity|leanback-launchable-activity' diagnostics/badging.txt || true
-          grep -E 'LEANBACK_LAUNCHER|LAUNCHER|MAIN' diagnostics/manifest.txt || true
-          grep -i 'banner' diagnostics/manifest.txt || true
-          cp "$APK" release/Tamga-Play-V1.3.apk
+          require_line() {
+            if ! grep -Fq "$1" "$2"; then
+              echo "ERROR: expected '$1' in $2"
+              exit 1
+            fi
+          }
+          require_line "application-label:'Tamga Play'" diagnostics/badging.txt
+          require_line "launchable-activity:" diagnostics/badging.txt
+          require_line "leanback-launchable-activity:" diagnostics/badging.txt
+          require_line "application-banner:" diagnostics/badging.txt
+          require_line "tamga_tv_banner" diagnostics/badging.txt
+          require_line "application-icon-" diagnostics/badging.txt
+          require_line "ic_launcher" diagnostics/badging.txt
+          require_line "uses-permission: name='android.permission.INTERNET'" diagnostics/badging.txt
+          grep -Eq 'LEANBACK_LAUNCHER|LAUNCHER' diagnostics/manifest.txt
+          unzip -Z1 "$APK" | grep -Eq '^res/drawable-nodpi(-v[0-9]+)?/tamga_tv_banner\.(png|webp)$'
+          unzip -Z1 "$APK" | grep -Eq '^res/mipmap-(mdpi|hdpi|xhdpi|xxhdpi|xxxhdpi)(-v[0-9]+)?/ic_launcher\.(png|webp)$'
+          echo "Verified Tamga Play label, phone/TV launchers, TV banner, icon, and INTERNET permission."
+          if [ "$GITHUB_REF_NAME" = "tamga-play-v1.3" ]; then
+            APK_NAME=Tamga-Play-V1.3.apk
+          else
+            APK_NAME=Tamga-Play-V1.4.apk
+          fi
+          cp "$APK" "release/$APK_NAME"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Tamga-Play-V1.3-APK
-          path: release/Tamga-Play-V1.3.apk
+          name: Tamga-Play-${{ github.ref_name == 'tamga-play-v1.3' && 'V1.3' || 'V1.4' }}-APK
+          path: release/Tamga-Play-V1.*.apk
           if-no-files-found: error
           retention-days: 30
 
@@ -132,7 +153,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Tamga-V1.3-TV-Diagnostics
+          name: Tamga-TV-Diagnostics
           path: diagnostics/
           if-no-files-found: warn
           retention-days: 30
