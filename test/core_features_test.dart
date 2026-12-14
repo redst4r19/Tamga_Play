@@ -132,7 +132,7 @@ void main() {
   test('theme names and selected engine preference persist in SQLite', () {
     final appDb = AppDb.openAt(':memory:');
     try {
-      final settings = SettingsStore(appDb.db);
+      final settings = SettingsStore(appDb);
       expect(tamgaPalettes.map((palette) => palette.name).toList(), [
         'Tamga Signature',
         'Obsidian',
@@ -150,21 +150,21 @@ void main() {
       expect(settings.read('theme_index'), '9');
       expect(settings.playbackEngine, PlaybackEnginePreference.media3);
     } finally {
-      appDb.db.dispose();
+      appDb.dispose();
     }
   });
 
   test('favorites and history persist without replacing item records', () {
     final appDb = AppDb.openAt(':memory:');
     try {
-      final repo = ContentRepo(appDb.db);
-      appDb.db.execute(
+      final repo = ContentRepo(appDb);
+      appDb.execute(
         "INSERT INTO servers(name,type) VALUES('Test','m3uUrl')",
       );
-      appDb.db.execute(
+      appDb.execute(
         "INSERT INTO categories(server_id,section,ext_id,name) VALUES(1,'movie','c','Movies')",
       );
-      appDb.db.execute(
+      appDb.execute(
         "INSERT INTO items(server_id,section,ext_id,category_id,name,name_norm) "
         "VALUES(1,'movie','film-1',1,'Film','film')",
       );
@@ -180,22 +180,22 @@ void main() {
       expect(repo.toggleFav(item), isTrue);
       expect(repo.isFav(item), isTrue);
       repo.addHistory(item);
-      expect(appDb.db.select('SELECT COUNT(*) FROM history').single.columnAt(0), 1);
-      expect(appDb.db.select('SELECT COUNT(*) FROM items').single.columnAt(0), 1);
+      expect(appDb.select('SELECT COUNT(*) FROM history').single.columnAt(0), 1);
+      expect(appDb.select('SELECT COUNT(*) FROM items').single.columnAt(0), 1);
       repo.markEpisodeWatched(1, 'series-1', 'episode-1');
       expect(repo.isEpisodeWatched(1, 'series-1', 'episode-1'), isTrue);
     } finally {
-      appDb.db.dispose();
+      appDb.dispose();
     }
   });
 
   test('catalog writer persists M3U headers for playback', () {
     final appDb = AppDb.openAt(':memory:');
     try {
-      appDb.db.execute(
+      appDb.execute(
         "INSERT INTO servers(name,type) VALUES('Test','m3uUrl')",
       );
-      final writer = CatalogWriter(appDb.db, 1);
+      final writer = CatalogWriter(appDb, 1);
       final categoryId = writer.category(Section.live, 'news', 'News');
       writer.item(
         Section.live,
@@ -206,10 +206,10 @@ void main() {
         httpHeaders: const {'Referer': 'https://example.test/'},
       );
       writer.dispose();
-      final row = appDb.db.select('SELECT * FROM items').single;
+      final row = appDb.select('SELECT * FROM items').single;
       expect(MediaItem.fromRow(row).httpHeaders, {'Referer': 'https://example.test/'});
     } finally {
-      appDb.db.dispose();
+      appDb.dispose();
     }
   });
 
@@ -233,20 +233,19 @@ void main() {
 
     final upgraded = AppDb.openAt(path);
     try {
-      expect(upgraded.db.select('PRAGMA user_version').single.columnAt(0), 4);
-      expect(upgraded.db.select('SELECT name FROM items WHERE id=1').single['name'], 'Film');
+      expect(upgraded.select('PRAGMA user_version').single.columnAt(0), 4);
+      expect(upgraded.select('SELECT name FROM items WHERE id=1').single['name'], 'Film');
       expect(
-        upgraded.db.select('PRAGMA table_info(items)').map((row) => row['name']),
+        upgraded.select('PRAGMA table_info(items)').map((row) => row['name']),
         contains('headers_json'),
       );
       expect(
-        upgraded.db
-            .select("SELECT name FROM sqlite_master WHERE type='table'")
+        upgraded.select("SELECT name FROM sqlite_master WHERE type='table'")
             .map((row) => row['name']),
         contains('watched_episodes'),
       );
     } finally {
-      upgraded.db.dispose();
+      upgraded.dispose();
       directory.deleteSync(recursive: true);
     }
   });

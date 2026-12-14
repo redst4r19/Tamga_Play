@@ -1,9 +1,13 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/models.dart';
 import '../../core/providers.dart';
 import '../browse/browse_page.dart';
+import '../diagnostics/connection_diagnostics_page.dart';
 import '../common/pin_dialog.dart';
 import '../common/sync_ui.dart';
 import '../epg/epg_page.dart';
@@ -26,6 +30,7 @@ class HomePage extends ConsumerWidget {
     }
     void go(Widget page) =>
         Navigator.push(context, MaterialPageRoute<void>(builder: (_) => page));
+    final repo = ref.read(repoProvider);
 
     final tiles = <(IconData, String, VoidCallback)>[
       (Icons.live_tv, 'Canlı TV', () => go(BrowsePage(server: server, section: Section.live))),
@@ -34,6 +39,40 @@ class HomePage extends ConsumerWidget {
       (Icons.event_note, 'Yayın Rehberi', () => go(EpgPage(server: server))),
       (Icons.folder_open, 'Yerel Medya',
           () => go(const BrowsePage(server: Server.local, section: Section.local))),
+      (
+        Icons.star_border,
+        'Canlı favorileri',
+        () => go(BrowsePage(
+              server: server,
+              section: Section.live,
+              initialListKind: ListKind.favorites,
+            ))
+      ),
+      (
+        Icons.movie_outlined,
+        'Film favorileri',
+        () => go(BrowsePage(
+              server: server,
+              section: Section.movie,
+              initialListKind: ListKind.favorites,
+            ))
+      ),
+      (
+        Icons.tv,
+        'Dizi favorileri',
+        () => go(BrowsePage(
+              server: server,
+              section: Section.series,
+              initialListKind: ListKind.favorites,
+            ))
+      ),
+      (
+        Icons.speed,
+        'Bağlantı tanılama',
+        () => go(ConnectionDiagnosticsPage(server: server, repo: repo))
+      ),
+      if (Platform.isAndroid)
+        (Icons.exit_to_app, 'Uygulamadan çık', () => SystemNavigator.pop()),
     ];
 
     return Scaffold(
@@ -79,6 +118,8 @@ class HomePage extends ConsumerWidget {
               clipBehavior: Clip.antiAlias,
               child: InkWell(
                 autofocus: i == 0,
+                focusColor: Theme.of(context).colorScheme.primary.withValues(alpha: .24),
+                borderRadius: BorderRadius.circular(12),
                 onTap: tiles[i].$3,
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,

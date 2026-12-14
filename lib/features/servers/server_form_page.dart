@@ -164,7 +164,8 @@ class _State extends ConsumerState<ServerFormPage> {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: ListTile(
-        autofocus: false,
+        autofocus: controller == name,
+        focusColor: Theme.of(context).colorScheme.primary.withValues(alpha: .24),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8),
           side: BorderSide(color: Theme.of(context).colorScheme.outline)),
         title: Text(label),

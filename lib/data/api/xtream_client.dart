@@ -78,14 +78,17 @@ class XtreamClient {
     return s.replaceFirst(RegExp(r'/+$'), '');
   }
 
-  Future<dynamic> _get(Map<String, String> q) async {
+  Future<dynamic> _get(
+    Map<String, String> q, {
+    Duration timeout = const Duration(seconds: 90),
+  }) async {
     final uri = Uri.parse('$base/player_api.php')
         .replace(queryParameters: {'username': user, 'password': pass, ...q});
     final http.Response r;
     try {
       r = await (_client?.get(uri, headers: {'User-Agent': kUserAgent}) ??
               http.get(uri, headers: {'User-Agent': kUserAgent}))
-          .timeout(const Duration(seconds: 90));
+          .timeout(timeout);
     } catch (_) {
       throw XtreamException('Sunucuya ulaşılamadı. Ağ bağlantısını ve adresi kontrol edin.');
     }
@@ -94,8 +97,10 @@ class XtreamClient {
   }
 
   /// Kullanıcı adı/şifre doğrulaması.
-  Future<XtreamAccountStatus> authenticate() async {
-    final j = await _get({});
+  Future<XtreamAccountStatus> authenticate({
+    Duration timeout = const Duration(seconds: 90),
+  }) async {
+    final j = await _get({}, timeout: timeout);
     final ui = j is Map ? j['user_info'] : null;
     if (ui is! Map || '${ui['auth']}' != '1') {
       throw XtreamException('Giriş başarısız: kullanıcı adı veya şifre hatalı.');

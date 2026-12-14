@@ -30,9 +30,15 @@ class RailEntry {
 /// Canlı TV / Dizi / Film / Yerel Medya için ortak gezinme ekranı:
 /// solda kategori rayı (geniş ekranda kalıcı, dar ekranda çekmece), sağda sanal listelenen içerik.
 class BrowsePage extends ConsumerStatefulWidget {
-  const BrowsePage({super.key, required this.server, required this.section});
+  const BrowsePage({
+    super.key,
+    required this.server,
+    required this.section,
+    this.initialListKind,
+  });
   final Server server;
   final Section section;
+  final ListKind? initialListKind;
   @override
   ConsumerState<BrowsePage> createState() => _State();
 }
@@ -67,7 +73,7 @@ class _State extends ConsumerState<BrowsePage> {
       if (section == Section.movie || section == Section.series)
         RailEntry('İzlemeye devam et', Icons.play_circle_outline, ListSpec(sv, section, ListKind.continueWatching)),
       if (section == Section.movie || section == Section.series) ...[
-        RailEntry('Trendler', Icons.local_fire_department_outlined, ListSpec(sv, section, ListKind.trends)),
+        RailEntry('Tamga Trendleri', Icons.local_fire_department_outlined, ListSpec(sv, section, ListKind.trends)),
         RailEntry('Son eklenenler', Icons.new_releases_outlined, ListSpec(sv, section, ListKind.recent)),
       ],
     ];
@@ -78,7 +84,7 @@ class _State extends ConsumerState<BrowsePage> {
         if (['netflix','hbo','blue','max','disney','prime','amazon','apple','exxen','gain','blutv'].any(n.contains)) {
           out.add(RailEntry('  ${c.name} • Son eklenenler', Icons.new_releases_outlined,
             ListSpec(sv, section, ListKind.platformRecent, c.id), cat: c));
-          out.add(RailEntry('  ${c.name} • Trendler', Icons.local_fire_department_outlined,
+          out.add(RailEntry('  ${c.name} • Tamga Trendleri (Top 10)', Icons.local_fire_department_outlined,
             ListSpec(sv, section, ListKind.platformTrends, c.id), cat: c));
         }
       }
@@ -89,9 +95,12 @@ class _State extends ConsumerState<BrowsePage> {
   void _reload({bool first = false}) {
     rail = _buildRail();
     if (first) {
+      final requested = widget.initialListKind == null
+          ? -1
+          : rail.indexWhere((e) => e.spec.kind == widget.initialListKind);
       // İlk açılışta kilitsiz ilk gerçek kategoriyi seç (TR kategorileri en başta gelir).
       final i = rail.indexWhere((e) => e.cat != null && !e.cat!.locked);
-      sel = i < 0 ? 0 : i;
+      sel = requested >= 0 ? requested : (i < 0 ? 0 : i);
       final last = prefs.read(_lastCategoryKey);
       final remembered = rail.indexWhere((e) => e.cat?.extId == last && !(e.cat?.locked ?? false));
       if (remembered >= 0) sel = remembered;
