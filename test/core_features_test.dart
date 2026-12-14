@@ -56,8 +56,8 @@ void main() {
   });
 
   test('Xtream series parser handles grouped seasons and metadata', () async {
-    final client = MockClient((request) async => http.Response(
-          jsonEncode({
+    final client = MockClient((request) async => http.Response.bytes(
+          utf8.encode(jsonEncode({
             'info': {'cover': 'poster.jpg', 'plot': 'Özet'},
             'episodes': {
               '2': [
@@ -70,8 +70,9 @@ void main() {
                 }
               ]
             }
-          }),
+          })),
           200,
+          headers: const {'content-type': 'application/json; charset=utf-8'},
         ));
     try {
       final (detail, episodes) =
