@@ -7,10 +7,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:iptv_player/core/db/app_database.dart';
+import 'package:iptv_player/core/feature_registry.dart';
 import 'package:iptv_player/core/models.dart';
 import 'package:iptv_player/core/playback_engine.dart';
 import 'package:iptv_player/core/settings.dart';
 import 'package:iptv_player/core/tamga_themes.dart';
+import 'package:iptv_player/core/util/live_preview.dart';
 import 'package:iptv_player/core/util/series.dart';
 import 'package:iptv_player/core/util/subtitle_captions.dart';
 import 'package:iptv_player/data/api/xtream_client.dart';
@@ -169,6 +171,109 @@ not a cue
       ),
       PlaybackEngine.libmpv,
     );
+  });
+
+  test('SmartPlay preferences scope to platform, device class, and media section', () {
+    final appDb = AppDb.openAt(':memory:');
+    try {
+      final settings = SettingsStore(appDb);
+      final tvLive = playbackPreferenceScope(
+        platform: 'android',
+        isTv: true,
+        section: Section.live,
+      );
+      final phoneLive = playbackPreferenceScope(
+        platform: 'android',
+        isTv: false,
+        section: Section.live,
+      );
+      settings.setPlaybackEngineFor(tvLive, PlaybackEnginePreference.media3);
+
+      expect(settings.playbackEngineFor(tvLive), PlaybackEnginePreference.media3);
+      expect(settings.playbackEngineFor(phoneLive), PlaybackEnginePreference.auto);
+      expect(
+        playbackPreferenceScope(
+          platform: 'android',
+          isTv: true,
+          section: Section.movie,
+        ),
+        isNot(tvLive),
+      );
+    } finally {
+      appDb.dispose();
+    }
+  });
+
+  test('SmartPlay only falls back on a known Media3 decoder failure', () {
+    expect(
+      classifyMedia3Failure('MediaCodecVideoRenderer: DecoderInitializationException'),
+      Media3FailureType.decoder,
+    );
+    expect(
+      shouldFallbackToLibmpv('MediaCodecVideoRenderer: DecoderInitializationException'),
+      isTrue,
+    );
+    expect(
+      shouldFallbackToLibmpv('HttpDataSourceException: response code 403'),
+      isFalse,
+    );
+    expect(shouldFallbackToLibmpv('Playback failed'), isFalse);
+  });
+
+  test('focus memory persists item and scroll position per browse scope', () {
+    final appDb = AppDb.openAt(':memory:');
+    try {
+      final settings = SettingsStore(appDb);
+      settings.rememberPosition('browse_1_live_category_7', itemId: 'channel-42', offset: 812.5);
+      expect(settings.focusedItem('browse_1_live_category_7'), 'channel-42');
+      expect(settings.scrollOffset('browse_1_live_category_7'), 812.5);
+      expect(settings.focusedItem('browse_1_movie_category_7'), isNull);
+    } finally {
+      appDb.dispose();
+    }
+  });
+
+  test('live preview requires a second activation of the same active channel for fullscreen', () {
+    expect(
+      shouldEnterLivePreviewFullscreen(
+        previewItemId: 7,
+        activatedItemId: 7,
+        previewReadyOrLoading: true,
+      ),
+      isTrue,
+    );
+    expect(
+      shouldEnterLivePreviewFullscreen(
+        previewItemId: 7,
+        activatedItemId: 8,
+        previewReadyOrLoading: true,
+      ),
+      isFalse,
+    );
+    expect(
+      shouldEnterLivePreviewFullscreen(
+        previewItemId: 7,
+        activatedItemId: 7,
+        previewReadyOrLoading: false,
+      ),
+      isFalse,
+    );
+  });
+
+  test('feature availability does not introduce payment gating', () {
+    expect(
+      FeatureRegistry.availability(TamgaFeature.media3Playback),
+      FeatureAvailability.available,
+    );
+    expect(
+      FeatureRegistry.availability(TamgaFeature.cloudSync),
+      FeatureAvailability.notImplemented,
+    );
+    expect(
+      FeatureRegistry.availability(TamgaFeature.embeddedSubtitleSelection),
+      FeatureAvailability.notImplemented,
+    );
+    expect(FeatureRegistry.paymentGatingEnabled, isFalse);
   });
 
   test('theme names and selected engine preference persist in SQLite', () {

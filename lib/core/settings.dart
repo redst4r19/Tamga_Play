@@ -33,6 +33,22 @@ class SettingsStore {
   set playbackEngine(PlaybackEnginePreference value) =>
       write('playback_engine', value.name);
 
+  PlaybackEnginePreference playbackEngineFor(String scope) =>
+      PlaybackEnginePreference.parse(read('playback_engine_$scope') ?? read('playback_engine'));
+
+  void setPlaybackEngineFor(String scope, PlaybackEnginePreference value) =>
+      write('playback_engine_$scope', value.name);
+
+  String? focusedItem(String scope) => read('focus_item_$scope');
+
+  double? scrollOffset(String scope) =>
+      double.tryParse(read('scroll_offset_$scope') ?? '');
+
+  void rememberPosition(String scope, {required String itemId, required double offset}) {
+    write('focus_item_$scope', itemId);
+    write('scroll_offset_$scope', offset.toStringAsFixed(2));
+  }
+
   /// Canlı yayın URL biçimi: 'ts' (daha uyumlu/hafif) veya 'm3u8'.
   String get liveFormat => read('live_format') ?? 'ts';
   set liveFormat(String v) => write('live_format', v);
