@@ -67,6 +67,11 @@ class _State extends ConsumerState<PlayerPage> {
   bool get _hasNext => index + 1 < widget.queue.length;
   bool get _mobile => Platform.isAndroid || Platform.isIOS;
   bool get _usingMedia3 => _engine == PlaybackEngine.media3;
+  String get _engineScope => playbackPreferenceScope(
+        platform: Platform.operatingSystem,
+        isTv: _androidTv,
+        section: entry.item?.section ?? (entry.live ? Section.live : Section.movie),
+      );
   Duration get _position =>
       _usingMedia3 ? (_media3?.value.position ?? Duration.zero) : ps.player.state.position;
   Duration get _duration =>
@@ -96,6 +101,7 @@ class _State extends ConsumerState<PlayerPage> {
 
   Future<void> _boot() async {
     _androidTv = await isAndroidTvDevice();
+    _enginePreference = ref.read(settingsProvider).playbackEngineFor(_engineScope);
     _engine = choosePlaybackEngine(
       preference: _enginePreference,
       isAndroid: Platform.isAndroid,
@@ -104,20 +110,15 @@ class _State extends ConsumerState<PlayerPage> {
     if (_usingMedia3) {
       try {
         await _openMedia3(entry, widget.start);
-      } catch (_) {
+      } catch (error) {
         await _disposeMedia3();
-        if (_enginePreference != PlaybackEnginePreference.auto) {
-          if (mounted) setState(() => errorMessage = 'Media3 başlatılamadı.');
-          return;
+        if (_enginePreference == PlaybackEnginePreference.auto &&
+            shouldFallbackToLibmpv(error.toString())) {
+          await _fallbackToMpv(widget.start);
+        } else if (mounted) {
+          setState(() =>
+              errorMessage = 'Media3 başlatılamadı; kaynağı veya motoru denetleyin.');
         }
-        _engine = PlaybackEngine.libmpv;
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Media3 başlatılamadı; libmpv kullanılıyor.')),
-          );
-        }
-        await _bootMpv();
-        await ps.open(entry, start: widget.start);
       }
     } else {
       await _bootMpv();
@@ -132,7 +133,7 @@ class _State extends ConsumerState<PlayerPage> {
   Future<void> _selectEnginePreference(PlaybackEnginePreference preference) async {
     final previous = _enginePreference;
     _enginePreference = preference;
-    ref.read(settingsProvider).playbackEngine = preference;
+    ref.read(settingsProvider).setPlaybackEngineFor(_engineScope, preference);
     final target = choosePlaybackEngine(
       preference: preference,
       isAndroid: Platform.isAndroid,
@@ -140,7 +141,7 @@ class _State extends ConsumerState<PlayerPage> {
     );
     if (target != _engine && !await _switchEngine(target)) {
       _enginePreference = previous;
-      ref.read(settingsProvider).playbackEngine = previous;
+      ref.read(settingsProvider).setPlaybackEngineFor(_engineScope, previous);
     }
     if (mounted) setState(() {});
   }
@@ -232,11 +233,13 @@ class _State extends ConsumerState<PlayerPage> {
     if (_usingMedia3) {
       try {
         await _openMedia3(entry, start);
-      } catch (_) {
-        if (_enginePreference == PlaybackEnginePreference.auto) {
+      } catch (error) {
+        if (_enginePreference == PlaybackEnginePreference.auto &&
+            shouldFallbackToLibmpv(error.toString())) {
           await _fallbackToMpv(start);
         } else if (mounted) {
-          setState(() => errorMessage = 'Media3 bu kaynağı oynatamadı.');
+          setState(() => errorMessage =
+              'Media3 bu kaynağı oynatamadı; kaynağı veya motoru denetleyin.');
         }
       }
     } else {
@@ -253,6 +256,7 @@ class _State extends ConsumerState<PlayerPage> {
         if (!e.httpHeaders.keys.any((key) => key.toLowerCase() == 'user-agent'))
           'User-Agent': kUserAgent,
       },
+      viewType: media3.VideoViewType.textureView,
     );
     _media3 = controller;
     await controller.initialize();
@@ -274,6 +278,7 @@ class _State extends ConsumerState<PlayerPage> {
     final value = controller.value;
     if (value.hasError &&
         _enginePreference == PlaybackEnginePreference.auto &&
+        shouldFallbackToLibmpv(value.errorDescription) &&
         !_fallbackInProgress) {
       _fallbackToMpv(value.position);
       return;
@@ -654,40 +659,47 @@ class _State extends ConsumerState<PlayerPage> {
                 });
               }
             },
-            child: Stack(fit: StackFit.expand, children: [
-              _video(),
-              if (buffering) const Center(child: CircularProgressIndicator()),
-              if (errorMessage != null)
-                Center(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: Colors.black87,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Text(errorMessage!, style: const TextStyle(color: Colors.white)),
-                    ),
-                  ),
-                ),
-              if (controls)
-                Positioned(
-                      left: 0,
-                      right: 0,
-                      bottom: 0,
-                  child: Focus(
-                    focusNode: _controlsFocus,
-                    onKeyEvent: (_, event) {
-                      if (event is KeyDownEvent || event is KeyRepeatEvent) _poke();
-                      return KeyEventResult.ignored;
-                    },
-                    child: FocusTraversalGroup(
-                      policy: ReadingOrderTraversalPolicy(),
-                      child: _overlay(),
+            child: Stack(
+              fit: StackFit.expand,
+              clipBehavior: Clip.hardEdge,
+              children: [
+                Positioned.fill(child: RepaintBoundary(child: _video())),
+                if (buffering) const Center(child: CircularProgressIndicator()),
+                if (errorMessage != null)
+                  Center(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: Colors.black87,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Text(errorMessage!,
+                            style: const TextStyle(color: Colors.white)),
+                      ),
                     ),
                   ),
-                ),
-            ]),
+                if (controls)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: Focus(
+                      focusNode: _controlsFocus,
+                      onKeyEvent: (_, event) {
+                        if (event is KeyDownEvent || event is KeyRepeatEvent) {
+                          _poke();
+                        }
+                        return KeyEventResult.ignored;
+                      },
+                      child: FocusTraversalGroup(
+                        policy: ReadingOrderTraversalPolicy(),
+                        child: _overlay(),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
       ),
