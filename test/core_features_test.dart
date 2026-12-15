@@ -404,6 +404,14 @@ not a cue
       FeatureAvailability.notImplemented,
     );
     expect(
+      FeatureRegistry.availability(TamgaFeature.streamRecording),
+      FeatureAvailability.notImplemented,
+    );
+    expect(
+      FeatureRegistry.availability(TamgaFeature.familyProfiles),
+      FeatureAvailability.notImplemented,
+    );
+    expect(
       FeatureRegistry.availability(TamgaFeature.embeddedSubtitleSelection),
       FeatureAvailability.available,
     );

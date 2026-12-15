@@ -12,6 +12,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../../core/models.dart';
 import '../../core/device_profile.dart';
+import '../../core/feature_registry.dart';
 import '../../core/playback_engine.dart';
 import '../../core/providers.dart';
 import '../../core/util/back_key_latch.dart';
@@ -1043,6 +1044,14 @@ class _State extends ConsumerState<PlayerPage> {
                 onPressed: _duration > Duration.zero
                     ? () => _seek(_position + const Duration(seconds: 10))
                     : null,
+              ),
+            if (entry.live &&
+                FeatureRegistry.availability(TamgaFeature.streamRecording) ==
+                    FeatureAvailability.notImplemented)
+              const IconButton(
+                tooltip: 'Kayıt bu sürümde desteklenmiyor',
+                onPressed: null,
+                icon: Icon(Icons.fiber_manual_record),
               ),
             if (_usingMedia3)
               _menu<String>(Icons.audiotrack, 'Ses parçası', [

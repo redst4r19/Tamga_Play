@@ -6,6 +6,7 @@ enum TamgaFeature {
   embeddedSubtitleSelection,
   cloudSync,
   streamRecording,
+  familyProfiles,
 }
 
 enum FeatureAvailability { available, notImplemented }
@@ -23,6 +24,7 @@ class FeatureRegistry {
     TamgaFeature.embeddedSubtitleSelection: FeatureAvailability.available,
     TamgaFeature.cloudSync: FeatureAvailability.notImplemented,
     TamgaFeature.streamRecording: FeatureAvailability.notImplemented,
+    TamgaFeature.familyProfiles: FeatureAvailability.notImplemented,
   };
 
   static FeatureAvailability availability(TamgaFeature feature) =>
