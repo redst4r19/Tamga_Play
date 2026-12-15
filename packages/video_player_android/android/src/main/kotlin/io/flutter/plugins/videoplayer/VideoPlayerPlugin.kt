@@ -47,6 +47,7 @@ class VideoPlayerPlugin
   private val subtitleEventChannels = LongSparseArray<EventChannel>()
   private val subtitleEventSinks = LongSparseArray<EventChannel.EventSink>()
   private var subtitleMethodChannel: MethodChannel? = null
+  private var playbackMethodChannel: MethodChannel? = null
   private var flutterState: FlutterState? = null
   private val sharedOptions = VideoPlayerOptions()
   private var nextPlayerIdentifier: Long = 1
@@ -82,6 +83,10 @@ class VideoPlayerPlugin
         MethodChannel(binding.binaryMessenger, SUBTITLE_METHOD_CHANNEL).also { channel ->
           channel.setMethodCallHandler(::handleSubtitleMethodCall)
         }
+    playbackMethodChannel =
+        MethodChannel(binding.binaryMessenger, PLAYBACK_METHOD_CHANNEL).also { channel ->
+          channel.setMethodCallHandler(::handlePlaybackMethodCall)
+        }
 
     binding.platformViewRegistry.registerViewFactory(
         "plugins.flutter.dev/video_player_android", PlatformVideoViewFactory(videoPlayers::get))
@@ -94,6 +99,8 @@ class VideoPlayerPlugin
     flutterState?.stopListening(binding.binaryMessenger)
     subtitleMethodChannel?.setMethodCallHandler(null)
     subtitleMethodChannel = null
+    playbackMethodChannel?.setMethodCallHandler(null)
+    playbackMethodChannel = null
     flutterState = null
     onDestroy()
   }
@@ -219,6 +226,20 @@ class VideoPlayerPlugin
     subtitleEventChannels.put(id, eventChannel)
   }
 
+  private fun handlePlaybackMethodCall(call: MethodCall, result: MethodChannel.Result) {
+    if (call.method != "getSeekableDuration") {
+      result.notImplemented()
+      return
+    }
+    val playerId = call.argument<Number>("playerId")?.toLong()
+    val player = if (playerId != null) videoPlayers.get(playerId) else null
+    if (player == null) {
+      result.error("unknown_video_player", "Media3 player is no longer available", null)
+      return
+    }
+    result.success(player.getSeekableDuration())
+  }
+
   private fun handleSubtitleMethodCall(call: MethodCall, result: MethodChannel.Result) {
     if (call.method !in SUBTITLE_METHODS) {
       result.notImplemented()
@@ -318,6 +339,7 @@ class VideoPlayerPlugin
   companion object {
     private const val TAG = "VideoPlayerPlugin"
     private const val SUBTITLE_METHOD_CHANNEL = "com.tamga.play/media3_subtitles"
+    private const val PLAYBACK_METHOD_CHANNEL = "com.tamga.play/media3_playback"
     private const val SUBTITLE_EVENT_CHANNEL = "com.tamga.play/media3_subtitle_cues"
     private val SUBTITLE_METHODS =
         setOf("getTracks", "selectTrack", "disableTracks", "preferLanguage")

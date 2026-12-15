@@ -12,6 +12,7 @@ import 'package:iptv_player/core/feature_registry.dart';
 import 'package:iptv_player/core/models.dart';
 import 'package:iptv_player/core/playback_engine.dart';
 import 'package:iptv_player/core/media3_subtitles.dart';
+import 'package:iptv_player/core/media3_playback.dart';
 import 'package:iptv_player/core/settings.dart';
 import 'package:iptv_player/core/tamga_themes.dart';
 import 'package:iptv_player/core/util/back_key_latch.dart';
@@ -92,6 +93,29 @@ void main() {
       expect(tracks.single.selected, isTrue);
     },
   );
+
+  test('Media3 playback bridge reads seekable duration from the active player',
+      () async {
+    const channel = MethodChannel('com.tamga.play/media3_playback');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    Object? result;
+    final calls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return result;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final bridge = Media3PlaybackBridge();
+
+    expect(await bridge.seekableDuration(42), isNull);
+    result = 90000;
+    expect(await bridge.seekableDuration(42), const Duration(seconds: 90));
+    expect(calls.last.method, 'getSeekableDuration');
+    expect(calls.last.arguments, {'playerId': 42});
+    result = -1;
+    await expectLater(bridge.seekableDuration(42), throwsFormatException);
+  });
 
   test('back key latch accepts once until the physical key is released', () {
     final latch = BackKeyLatch();

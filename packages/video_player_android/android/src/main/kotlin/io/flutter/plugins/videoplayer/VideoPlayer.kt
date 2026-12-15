@@ -108,6 +108,11 @@ constructor(
     return exoPlayer.currentPosition
   }
 
+  fun getSeekableDuration(): Long? {
+    val duration = exoPlayer.duration
+    return if (exoPlayer.isCurrentMediaItemSeekable && duration > 0) duration else null
+  }
+
   @OptIn(UnstableApi::class)
   fun getSubtitleTracks(): List<Map<String, Any?>> = buildList {
     exoPlayer.currentTracks.groups.forEachIndexed { groupIndex, group ->

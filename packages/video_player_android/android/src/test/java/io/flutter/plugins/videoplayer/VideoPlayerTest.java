@@ -103,6 +103,18 @@ public final class VideoPlayerTest {
   }
 
   @Test
+  public void seekableDurationRequiresKnownSeekableMedia() {
+    VideoPlayer videoPlayer = createVideoPlayer();
+    when(mockExoPlayer.getDuration()).thenReturn(C.TIME_UNSET, 60000L, 60000L);
+    when(mockExoPlayer.isCurrentMediaItemSeekable()).thenReturn(true, false, true);
+
+    assertNull(videoPlayer.getSeekableDuration());
+    assertNull(videoPlayer.getSeekableDuration());
+    assertEquals(Long.valueOf(60000), videoPlayer.getSeekableDuration());
+    videoPlayer.dispose();
+  }
+
+  @Test
   public void loadsAndPreparesProvidedMediaEnablesAudioFocusByDefault() {
     VideoPlayer videoPlayer = createVideoPlayer();
 

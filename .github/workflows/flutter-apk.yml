@@ -100,6 +100,9 @@ jobs:
             echo "No Flutter test files found. Skipping test execution."
           fi
 
+      - name: Test Media3 seekable duration bridge
+        run: cd android && ./gradlew :video_player_android:testDebugUnitTest --tests 'io.flutter.plugins.videoplayer.VideoPlayerTest.seekableDurationRequiresKnownSeekableMedia'
+
       - name: Build release APK
         run: flutter build apk --release
 

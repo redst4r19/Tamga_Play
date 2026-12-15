@@ -13,6 +13,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import '../../core/models.dart';
 import '../../core/device_profile.dart';
 import '../../core/feature_registry.dart';
+import '../../core/media3_playback.dart';
 import '../../core/playback_engine.dart';
 import '../../core/providers.dart';
 import '../../core/util/back_key_latch.dart';
@@ -50,6 +51,7 @@ class _State extends ConsumerState<PlayerPage> {
   media3.VideoPlayerController? _resumeSeekController;
   List<media3.VideoAudioTrack> _media3AudioTracks = [];
   final _media3SubtitleBridge = Media3SubtitleBridge();
+  final _media3PlaybackBridge = Media3PlaybackBridge();
   List<Media3SubtitleTrack> _media3SubtitleTracks = const [];
   List<String> _media3NativeSubtitleCues = const [];
   StreamSubscription<List<String>>? _media3SubtitleCueSubscription;
@@ -69,6 +71,8 @@ class _State extends ConsumerState<PlayerPage> {
   bool _completionHandled = false;
   final _backKeyLatch = BackKeyLatch();
   final _deferredResume = DeferredResume();
+  Timer? _resumeDurationTimer;
+  bool _resumeDurationQueryRunning = false;
   late final _hide = ControlsHideTimer(() {
     if (mounted) _dismissControls();
   });
@@ -223,16 +227,23 @@ class _State extends ConsumerState<PlayerPage> {
         _deferredResume.start(
           position: start,
           onSeek: (target) {
+            _stopResumeDurationPolling();
             if (mounted && identical(_media3, controller)) {
               unawaited(_resumeMedia3(controller, target));
             }
           },
           onTimeout: () {
+            _stopResumeDurationPolling();
             if (mounted && identical(_media3, controller)) {
               _notifyUnknownDuration();
             }
           },
         );
+        _resumeDurationTimer = Timer.periodic(
+          const Duration(milliseconds: 500),
+          (_) => unawaited(_pollResumeDuration(controller)),
+        );
+        unawaited(_pollResumeDuration(controller));
       } else {
         await _resumeMedia3(controller, target);
       }
@@ -252,7 +263,7 @@ class _State extends ConsumerState<PlayerPage> {
     if (controller == null || !mounted) return;
     final value = controller.value;
     if (value.hasError) {
-      _deferredResume.cancel();
+      _cancelDeferredResume();
     } else {
       _deferredResume.durationAvailable(value.duration);
     }
@@ -297,7 +308,7 @@ class _State extends ConsumerState<PlayerPage> {
   }
 
   Future<void> _disposeMedia3() async {
-    _deferredResume.cancel();
+    _cancelDeferredResume();
     final controller = _media3;
     _media3 = null;
     _media3AudioTracks = [];
@@ -397,7 +408,7 @@ class _State extends ConsumerState<PlayerPage> {
   }
 
   Future<void> _seek(Duration position) async {
-    _deferredResume.cancel();
+    _cancelDeferredResume();
     final target = clampSeekPosition(position, _duration);
     if (target == null) {
       _notifyUnknownDuration();
@@ -408,6 +419,51 @@ class _State extends ConsumerState<PlayerPage> {
     } else {
       await ps.player.seek(target);
     }
+  }
+
+  Future<void> _pollResumeDuration(media3.VideoPlayerController controller) async {
+    if (_resumeDurationQueryRunning || !_deferredResume.isPending ||
+        !mounted || !identical(_media3, controller)) {
+      return;
+    }
+    _resumeDurationQueryRunning = true;
+    try {
+      final duration = await _media3PlaybackBridge
+          .seekableDuration(controller.playerId)
+          .timeout(const Duration(seconds: 2));
+      if (duration != null && mounted && identical(_media3, controller) &&
+          _deferredResume.isPending) {
+        controller.value = controller.value.copyWith(duration: duration);
+      }
+    } on PlatformException {
+      _resumeDurationProbeFailed(controller);
+    } on MissingPluginException {
+      _resumeDurationProbeFailed(controller);
+    } on FormatException {
+      _resumeDurationProbeFailed(controller);
+    } on TimeoutException {
+      _resumeDurationProbeFailed(controller);
+    } finally {
+      _resumeDurationQueryRunning = false;
+    }
+  }
+
+  void _resumeDurationProbeFailed(media3.VideoPlayerController controller) {
+    if (!mounted || !identical(_media3, controller) || !_deferredResume.isPending) return;
+    _cancelDeferredResume();
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+      content: Text('Media3 süre bilgisi alınamadığı için devam konumu uygulanamadı.'),
+    ));
+  }
+
+  void _stopResumeDurationPolling() {
+    _resumeDurationTimer?.cancel();
+    _resumeDurationTimer = null;
+  }
+
+  void _cancelDeferredResume() {
+    _deferredResume.cancel();
+    _stopResumeDurationPolling();
   }
 
   Future<void> _resumeMedia3(
@@ -1503,7 +1559,7 @@ class _State extends ConsumerState<PlayerPage> {
   void dispose() {
     _hide.cancel();
     _saveProgress(force: true);
-    _deferredResume.cancel();
+    _cancelDeferredResume();
     for (final s in _subs) {
       s.cancel();
     }
