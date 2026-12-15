@@ -28,11 +28,57 @@ import 'package:iptv_player/data/content_repository.dart';
 import 'package:iptv_player/data/parsers/m3u_parser.dart';
 import 'package:iptv_player/features/common/widgets.dart';
 import 'package:iptv_player/features/browse/live_preview_layout.dart';
+import 'package:iptv_player/features/player/seek_action_button.dart';
 import 'package:iptv_player/features/player/subtitle_caption.dart';
 import 'package:iptv_player/features/servers/server_form_page.dart';
 import 'package:sqlite3/sqlite3.dart';
+import 'package:video_player/video_player.dart' as media3;
 
 void main() {
+  testWidgets('Media3 seek buttons follow duration changes', (tester) async {
+    final player = ValueNotifier(
+      const media3.VideoPlayerValue(duration: Duration.zero),
+    );
+    addTearDown(player.dispose);
+    var backward = 0;
+    var forward = 0;
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: Row(children: [
+          SeekActionButton(
+            icon: Icons.replay_10,
+            tooltip: 'Back',
+            duration: Duration.zero,
+            controller: player,
+            onPressed: () => backward++,
+          ),
+          SeekActionButton(
+            icon: Icons.forward_10,
+            tooltip: 'Forward',
+            duration: Duration.zero,
+            controller: player,
+            onPressed: () => forward++,
+          ),
+        ]),
+      ),
+    ));
+
+    Finder button(String tooltip) => find.byWidgetPredicate(
+        (widget) => widget is IconButton && widget.tooltip == tooltip);
+    expect(tester.widget<IconButton>(button('Back')).onPressed, isNull);
+    expect(tester.widget<IconButton>(button('Forward')).onPressed, isNull);
+    player.value = player.value.copyWith(duration: const Duration(minutes: 2));
+    await tester.pump();
+    await tester.tap(button('Back'));
+    await tester.tap(button('Forward'));
+    expect(backward, 1);
+    expect(forward, 1);
+    player.value = player.value.copyWith(duration: Duration.zero);
+    await tester.pump();
+    expect(tester.widget<IconButton>(button('Back')).onPressed, isNull);
+    expect(tester.widget<IconButton>(button('Forward')).onPressed, isNull);
+  });
+
   testWidgets('subtitle outline does not draw a box when background is off',
       (tester) async {
     await tester.pumpWidget(

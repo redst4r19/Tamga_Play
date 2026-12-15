@@ -26,6 +26,7 @@ import '../../core/util/text.dart';
 import '../../data/net.dart';
 import 'play_queue.dart';
 import 'player_service.dart';
+import 'seek_action_button.dart';
 import 'subtitle_caption.dart';
 import 'package:video_player/video_player.dart' as media3;
 
@@ -1089,12 +1090,12 @@ class _State extends ConsumerState<PlayerPage> {
                 onPressed: index > 0 ? () => _go(index - 1) : null,
               )
             else
-              IconButton(
+              SeekActionButton(
                 tooltip: '10 saniye geri',
-                icon: const Icon(Icons.replay_10),
-                onPressed: _duration > Duration.zero
-                    ? () => _seek(_position - const Duration(seconds: 10))
-                    : null,
+                icon: Icons.replay_10,
+                duration: _duration,
+                controller: _usingMedia3 ? _media3 : null,
+                onPressed: () => _seek(_position - const Duration(seconds: 10)),
               ),
             IconButton(
               tooltip: 'Sesi azalt',
@@ -1133,12 +1134,12 @@ class _State extends ConsumerState<PlayerPage> {
                 onPressed: _hasNext ? () => _go(index + 1) : null,
               )
             else
-              IconButton(
+              SeekActionButton(
                 tooltip: '10 saniye ileri',
-                icon: const Icon(Icons.forward_10),
-                onPressed: _duration > Duration.zero
-                    ? () => _seek(_position + const Duration(seconds: 10))
-                    : null,
+                icon: Icons.forward_10,
+                duration: _duration,
+                controller: _usingMedia3 ? _media3 : null,
+                onPressed: () => _seek(_position + const Duration(seconds: 10)),
               ),
             if (entry.live &&
                 FeatureRegistry.availability(TamgaFeature.streamRecording) ==
