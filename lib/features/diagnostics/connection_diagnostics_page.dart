@@ -11,10 +11,17 @@ import '../../data/paged_source.dart';
 import '../../features/player/play_queue.dart';
 
 class ConnectionDiagnosticsPage extends StatefulWidget {
-  const ConnectionDiagnosticsPage({super.key, required this.server, required this.repo});
+  const ConnectionDiagnosticsPage({
+    super.key,
+    required this.server,
+    required this.repo,
+    this.lookupHost,
+  });
 
   final Server server;
   final ContentRepo repo;
+  @visibleForTesting
+  final Future<List<InternetAddress>> Function(String)? lookupHost;
 
   @override
   State<ConnectionDiagnosticsPage> createState() => _ConnectionDiagnosticsPageState();
@@ -50,6 +57,12 @@ class _ConnectionDiagnosticsPageState extends State<ConnectionDiagnosticsPage> {
     if (probeUri == null || probeUri.host.isEmpty) {
       _set('DNS çözümlemesi', 'Bilinmiyor • geçerli adres yok');
       _set('HTTP/TLS', 'Bilinmiyor • geçerli adres yok');
+      _set(
+        'Xtream API',
+        widget.server.type == SourceType.xtream
+            ? 'Bilinmiyor • geçerli adres yok'
+            : 'Uygulanamaz • bu kaynak Xtream değil',
+      );
       _set('Akış örneği indirme', 'Bilinmiyor • canlı akış bulunamadı');
       if (mounted) setState(() => _running = false);
       return;
@@ -57,7 +70,8 @@ class _ConnectionDiagnosticsPageState extends State<ConnectionDiagnosticsPage> {
 
     final dnsWatch = Stopwatch()..start();
     try {
-      final addresses = await InternetAddress.lookup(probeUri.host)
+      final addresses = await (widget.lookupHost?.call(probeUri.host) ??
+              InternetAddress.lookup(probeUri.host))
           .timeout(const Duration(seconds: 5));
       dnsWatch.stop();
       _set('DNS çözümlemesi',
@@ -181,7 +195,7 @@ class _ConnectionDiagnosticsPageState extends State<ConnectionDiagnosticsPage> {
         await finished.future.timeout(const Duration(seconds: 15));
       } on TimeoutException {
         await _activeSubscription?.cancel();
-        _set('Akış örneği indirme', 'Zaman aşımı • 15 sn, en çok 1 MiB');
+        _set('Akış örneği indirme', 'Zaman aşımı • 15 sn, yaklaşık 1 MiB eşiği');
         return;
       } catch (_) {
         _set('Akış örneği indirme', 'Akış okunamadı');
@@ -196,7 +210,7 @@ class _ConnectionDiagnosticsPageState extends State<ConnectionDiagnosticsPage> {
         _set('Akış örneği indirme', 'Bilinmiyor • örnek veri yetersiz ($bytes bayt)');
       } else {
         final mibPerSecond = bytes / (1024 * 1024) / watch.elapsedMicroseconds * 1000000;
-        final cap = reachedLimit ? ' • 1 MiB veri sınırı' : '';
+        final cap = reachedLimit ? ' • 1 MiB eşiğine ulaşıldı' : '';
         _set('Akış örneği indirme', '${mibPerSecond.toStringAsFixed(2)} MiB/sn • $bytes bayt$cap');
       }
     } on TimeoutException {
@@ -238,17 +252,23 @@ class _ConnectionDiagnosticsPageState extends State<ConnectionDiagnosticsPage> {
 
   Future<void> _cancel() async {
     _cancelled = true;
-    if (mounted) setState(() => _cancelling = true);
-    await _activeSubscription?.cancel();
-    if (!(_sampleFinished?.isCompleted ?? true)) _sampleFinished?.complete();
+    if (mounted) {
+      setState(() {
+        _cancelling = true;
+        for (final key in _results.keys.toList()) {
+          if (_results[key] == 'Denetleniyor…') {
+            _results[key] = 'İptal edildi';
+          }
+        }
+      });
+    }
+    final subscription = _activeSubscription;
+    final sampleFinished = _sampleFinished;
     _activeClient?.close(force: true);
     _activeApiClient?.close();
     _activeApiClient = null;
-    if (mounted) {
-      setState(() {
-        _results['Akış örneği indirme'] = 'İptal edildi';
-      });
-    }
+    if (!(sampleFinished?.isCompleted ?? true)) sampleFinished?.complete();
+    await subscription?.cancel();
   }
 
   @override
@@ -266,7 +286,7 @@ class _ConnectionDiagnosticsPageState extends State<ConnectionDiagnosticsPage> {
           padding: const EdgeInsets.all(16),
           children: [
             Text(
-              'DNS süresi indirme hızı değildir. HTTP/TLS ölçümü ilk yanıt süresidir; akış hızı en fazla 1 MiB ve 15 saniyelik örnekle ölçülür.',
+              'DNS süresi indirme hızı değildir. HTTP/TLS ölçümü ilk yanıt süresidir; akış örneği 15 saniyeyle sınırlıdır ve 1 MiB eşiğine ulaşınca durur. Son veri parçası eşiği aşabilir.',
               style: Theme.of(context).textTheme.bodyMedium,
             ),
             const SizedBox(height: 12),

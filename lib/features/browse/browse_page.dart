@@ -129,7 +129,7 @@ class _State extends ConsumerState<BrowsePage> {
       if (section == Section.movie || section == Section.series)
         RailEntry('İzlemeye devam et', Icons.play_circle_outline, ListSpec(sv, section, ListKind.continueWatching)),
       if (section == Section.movie || section == Section.series) ...[
-        RailEntry('Tamga Trendleri', Icons.local_fire_department_outlined, ListSpec(sv, section, ListKind.trends)),
+        RailEntry('Yerel Tamga Trendleri', Icons.local_fire_department_outlined, ListSpec(sv, section, ListKind.trends)),
         RailEntry('Son eklenenler', Icons.new_releases_outlined, ListSpec(sv, section, ListKind.recent)),
       ],
     ];
@@ -140,7 +140,7 @@ class _State extends ConsumerState<BrowsePage> {
         if (['netflix','hbo','blue','max','disney','prime','amazon','apple','exxen','gain','blutv'].any(n.contains)) {
           out.add(RailEntry('  ${c.name} • Son eklenenler', Icons.new_releases_outlined,
             ListSpec(sv, section, ListKind.platformRecent, c.id), cat: c));
-          out.add(RailEntry('  ${c.name} • Tamga Trendleri (Top 10)', Icons.local_fire_department_outlined,
+          out.add(RailEntry('  ${c.name} • Yerel Tamga Trendleri (Top 10)', Icons.local_fire_department_outlined,
             ListSpec(sv, section, ListKind.platformTrends, c.id), cat: c));
         }
       }
