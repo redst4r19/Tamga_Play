@@ -11,7 +11,7 @@ Tamga Play is a Flutter IPTV player for Android phones and Android TV. The V1.5.
 
 The Android build pins the BSD-licensed `video_player_android` 2.13.0 implementation (Media3 1.9.2) as a local fork. Its bridge reads/selects real text tracks and cue events from the same ExoPlayer instance used by `video_player`; it does not create a second player or synthetic tracks. The subtitle overlay applies saved text styling to these cues. libmpv retains its existing subtitle path.
 
-Without a saved subtitle appearance, the background box is off and captions use the lower position. Existing saved preferences are preserved.
+Without a saved subtitle appearance, the background box is off and captions use the lower position. Existing saved preferences are preserved. Subtitle appearance offers default, large and high-contrast presets with a live text preview; rendering can differ between Media3 and libmpv.
 
 ## Build and verification
 

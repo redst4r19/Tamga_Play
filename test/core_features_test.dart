@@ -30,11 +30,60 @@ import 'package:iptv_player/features/common/widgets.dart';
 import 'package:iptv_player/features/browse/live_preview_layout.dart';
 import 'package:iptv_player/features/player/seek_action_button.dart';
 import 'package:iptv_player/features/player/subtitle_caption.dart';
+import 'package:iptv_player/features/player/subtitle_style_dialog.dart';
 import 'package:iptv_player/features/servers/server_form_page.dart';
 import 'package:sqlite3/sqlite3.dart' show sqlite3;
 import 'package:video_player/video_player.dart' as media3;
 
 void main() {
+  testWidgets('subtitle presets update the preview and persist on reopening',
+      (tester) async {
+    final db = AppDb.openAt(':memory:');
+    final settings = SettingsStore(db);
+    addTearDown(db.dispose);
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: Builder(builder: (context) => TextButton(
+          onPressed: () => showDialog<void>(
+            context: context,
+            builder: (_) => SubtitleStyleDialog(
+              initialStyle: settings.subStyle,
+              onChanged: (style) => settings.subStyle = style,
+            ),
+          ),
+          child: const Text('Open'),
+        )),
+      ),
+    ));
+
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<SubtitleCaption>(find.byType(SubtitleCaption)).style.box,
+        isFalse);
+    await tester.ensureVisible(find.text('Yüksek kontrast'));
+    await tester.tap(find.text('Yüksek kontrast'));
+    await tester.pumpAndSettle();
+    final preview = tester.widget<SubtitleCaption>(find.byType(SubtitleCaption));
+    expect(preview.style.box, isTrue);
+    expect(preview.style.size, 44);
+    expect(settings.subStyle.backgroundOpacity, .8);
+    await tester.tap(find.text('Tamam'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<SubtitleCaption>(find.byType(SubtitleCaption)).style.box,
+        isTrue);
+    await tester.ensureVisible(find.text('Varsayılan'));
+    await tester.tap(find.text('Varsayılan'));
+    await tester.pumpAndSettle();
+    expect(settings.subStyle.box, isFalse);
+    expect(tester.widget<SubtitleCaption>(find.byType(SubtitleCaption)).style.box,
+        isFalse);
+    await tester.tap(find.text('Tamam'));
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('Media3 seek buttons follow duration changes', (tester) async {
     final player = ValueNotifier(
       const media3.VideoPlayerValue(duration: Duration.zero),

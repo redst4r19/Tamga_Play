@@ -28,6 +28,7 @@ import 'play_queue.dart';
 import 'player_service.dart';
 import 'seek_action_button.dart';
 import 'subtitle_caption.dart';
+import 'subtitle_style_dialog.dart';
 import 'package:video_player/video_player.dart' as media3;
 
 /// Tam ekran oynatıcı. Fare/dokunmatik, klavye ve TV kumandası (D-Pad) ile kullanılır.
@@ -1401,115 +1402,16 @@ class _State extends ConsumerState<PlayerPage> {
   double _subDelay = 0;
 
   Future<void> _styleDialog() async {
-    const colors = [Colors.white, Colors.yellow, Colors.cyanAccent, Colors.lightGreenAccent];
     await showDialog<void>(
       context: context,
-      builder: (c) => StatefulBuilder(builder: (c, setS) {
-        void upd(SubStyle s) {
-          setS(() {});
-          setState(() => sub = s);
-          ref.read(settingsProvider).subStyle = s;
-        }
-
-        final previewStyle = TextStyle(
-          color: Color(sub.color),
-          fontSize: sub.size,
-          shadows: sub.outline
-              ? const [Shadow(color: Colors.black, blurRadius: 4, offset: Offset(1, 1))]
-              : null,
-        );
-        return AlertDialog(
-          title: const Text('Altyazı görünümü'),
-          content: SingleChildScrollView(
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Container(
-                height: 64,
-                alignment: Alignment(
-                  0,
-                  switch (sub.position) {
-                    0 => 1.0,
-                    1 => 0.0,
-                    _ => -1.0,
-                  },
-                ),
-                decoration: BoxDecoration(
-                  color: Colors.black,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: sub.box
-                        ? Colors.black.withValues(alpha: sub.backgroundOpacity)
-                        : Colors.transparent,
-                    border: sub.outline
-                        ? Border.all(color: Color(sub.color).withValues(alpha: .55))
-                        : null,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Text('Örnek altyazı • Tamga Play', style: previewStyle),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Wrap(spacing: 8, children: [
-                for (final col in colors)
-                  ChoiceChip(
-                    label: const SizedBox(width: 20, height: 12),
-                    backgroundColor: col,
-                    selectedColor: col,
-                    side: BorderSide(
-                        width: sub.color == col.value ? 3 : 1,
-                        color: sub.color == col.value ? Colors.blue : Colors.grey),
-                    selected: sub.color == col.value,
-                    onSelected: (_) => upd(sub.copyWith(color: col.value)),
-                  ),
-              ]),
-              Wrap(
-                spacing: 8,
-                children: [
-                  for (final size in [20.0, 32.0, 44.0, 56.0])
-                    ChoiceChip(
-                      label: Text('${size.round()}'),
-                      selected: sub.size == size,
-                      onSelected: (_) => upd(sub.copyWith(size: size)),
-                    ),
-                ],
-              ),
-              Slider(
-                min: 0,
-                max: 1,
-                divisions: 10,
-                label: '${(sub.backgroundOpacity * 100).round()}%',
-                value: sub.backgroundOpacity.clamp(0, 1).toDouble(),
-                onChanged: (v) => upd(sub.copyWith(backgroundOpacity: v)),
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Arka plan kutusu'),
-                value: sub.box,
-                onChanged: (v) => upd(sub.copyWith(box: v)),
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Metin kenarlığı ve gölge'),
-                value: sub.outline,
-                onChanged: (v) => upd(sub.copyWith(outline: v)),
-              ),
-              SegmentedButton<int>(
-                segments: const [
-                  ButtonSegment(value: 0, label: Text('Alt')),
-                  ButtonSegment(value: 1, label: Text('Orta')),
-                  ButtonSegment(value: 2, label: Text('Üst')),
-                ],
-                selected: {sub.position},
-                onSelectionChanged: (selection) =>
-                    upd(sub.copyWith(position: selection.first)),
-              ),
-            ]),
-          ),
-          actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Tamam'))],
-        );
-      }),
+      builder: (_) => SubtitleStyleDialog(
+        initialStyle: sub,
+        onChanged: (style) {
+          if (!mounted) return;
+          setState(() => sub = style);
+          ref.read(settingsProvider).subStyle = style;
+        },
+      ),
     );
   }
 
