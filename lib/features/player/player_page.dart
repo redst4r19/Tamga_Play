@@ -504,11 +504,6 @@ class _State extends ConsumerState<PlayerPage> {
       return KeyEventResult.ignored;
     }
     _poke();
-    if (_focus.hasPrimaryFocus) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && controls) _firstControlFocus.requestFocus();
-      });
-    }
     return KeyEventResult.handled;
   }
 
