@@ -15,7 +15,7 @@ Without a saved subtitle appearance, the background box is off and captions use 
 
 ## Build and verification
 
-GitHub Actions runs Flutter analysis/tests and creates `Tamga-Play-V1.5.2.apk` plus `Tamga-Play-Beta.aab`. It checks app label/version, phone and TV launchers, icon/banner, INTERNET permission, APK signature integrity, arm64-v8a inclusion, APK ZIP alignment, native ELF 16 KiB alignment when a reader is available, and checksums. These checks do not replace testing on the TCL 65C735 and a phone.
+GitHub Actions runs Flutter analysis/tests and creates `Tamga-Play-V1.5.2.apk` plus `Tamga-Play-Beta.aab`. It checks app label/version, phone and TV launchers, icon/banner, INTERNET permission, APK signature integrity, arm64-v8a inclusion, APK ZIP alignment, native ELF 16 KiB alignment, and checksums; it fails if no ELF reader is available. These checks do not replace testing on the TCL 65C735 and a phone.
 
 The repository currently has no Android upload-keystore secrets configured. The generated APK/AAB therefore use the Android debug signing key and are test artifacts, not Google Play upload-ready or production-signed releases. The workflow does not embed signing credentials; configure protected GitHub Actions secrets and explicit Gradle release signing before Play submission. Store asset licensing/provenance has not been independently verified.
 

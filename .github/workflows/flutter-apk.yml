@@ -206,8 +206,9 @@ jobs:
           PY
             echo "16 KiB arm64 ELF page alignment passed."
           else
-            echo "llvm-readelf unavailable; ELF page alignment was not verified." | tee diagnostics/arm64-elf-page-alignment.txt
-            echo "::warning::llvm-readelf unavailable; ELF page alignment was not verified."
+            echo "No ELF reader available; 16 KiB page alignment cannot be verified." | tee diagnostics/arm64-elf-page-alignment.txt
+            echo "::error::No ELF reader available; 16 KiB page alignment cannot be verified."
+            exit 1
           fi
           unzip -Z1 "$APK" > diagnostics/apk-resource-paths.txt
           grep -Fxq "$icon_path" diagnostics/apk-resource-paths.txt
