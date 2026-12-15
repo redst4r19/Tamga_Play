@@ -26,6 +26,7 @@ import '../../core/util/text.dart';
 import '../../data/net.dart';
 import 'play_queue.dart';
 import 'player_service.dart';
+import 'subtitle_caption.dart';
 import 'package:video_player/video_player.dart' as media3;
 
 /// Tam ekran oynatıcı. Fare/dokunmatik, klavye ve TV kumandası (D-Pad) ile kullanılır.
@@ -725,7 +726,7 @@ class _State extends ConsumerState<PlayerPage> {
   Widget _media3Caption(Duration position) {
     if (!_media3SubtitlesEnabled) return const SizedBox.expand();
     if (_media3NativeSubtitleCues.isNotEmpty) {
-      return _styledMedia3Caption(_media3NativeSubtitleCues.join('\n'));
+      return SubtitleCaption(text: _media3NativeSubtitleCues.join('\n'), style: sub);
     }
     SubtitleCue? active;
     for (final cue in _media3SubtitleCues) {
@@ -735,51 +736,7 @@ class _State extends ConsumerState<PlayerPage> {
       }
     }
     if (active == null) return const SizedBox.expand();
-    return _styledMedia3Caption(active.text);
-  }
-
-  Widget _styledMedia3Caption(String text) {
-    final bottom = switch (sub.position) {
-      0 => 20.0,
-      1 => 72.0,
-      _ => 124.0,
-    };
-    final foreground = Color(sub.color);
-    final outline = sub.outline
-        ? const [
-            Shadow(color: Colors.black, blurRadius: 4, offset: Offset(1, 1)),
-            Shadow(color: Colors.black, blurRadius: 4, offset: Offset(-1, -1)),
-          ]
-        : null;
-    return Align(
-      alignment: Alignment.bottomCenter,
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(24, 0, 24, bottom),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: sub.box
-                ? Colors.black.withValues(alpha: sub.backgroundOpacity)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(4),
-            border: sub.outline
-                ? Border.all(color: foreground.withValues(alpha: .55))
-                : null,
-          ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-            child: Text(
-              text,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: foreground,
-                fontSize: sub.size,
-                shadows: outline,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
+    return SubtitleCaption(text: active.text, style: sub);
   }
 
   // ───────────── Arayüz ─────────────

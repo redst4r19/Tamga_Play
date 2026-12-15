@@ -28,10 +28,45 @@ import 'package:iptv_player/data/content_repository.dart';
 import 'package:iptv_player/data/parsers/m3u_parser.dart';
 import 'package:iptv_player/features/common/widgets.dart';
 import 'package:iptv_player/features/browse/live_preview_layout.dart';
+import 'package:iptv_player/features/player/subtitle_caption.dart';
 import 'package:iptv_player/features/servers/server_form_page.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 void main() {
+  testWidgets('subtitle outline does not draw a box when background is off',
+      (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: SubtitleCaption(text: 'Caption', style: SubStyle()),
+      ),
+    );
+    final box = tester.widget<DecoratedBox>(find.descendant(
+      of: find.byType(SubtitleCaption),
+      matching: find.byType(DecoratedBox),
+    ));
+    final decoration = box.decoration as BoxDecoration;
+    expect(decoration.color, Colors.transparent);
+    expect(decoration.border, isNull);
+    final caption = tester.widget<Text>(find.text('Caption'));
+    expect(caption.style!.shadows, isNotEmpty);
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: SubtitleCaption(
+          text: 'Caption',
+          style: SubStyle(box: true, outline: false, backgroundOpacity: .5),
+        ),
+      ),
+    );
+    final background = tester.widget<DecoratedBox>(find.descendant(
+      of: find.byType(SubtitleCaption),
+      matching: find.byType(DecoratedBox),
+    ));
+    expect((background.decoration as BoxDecoration).color,
+        Colors.black.withValues(alpha: .5));
+    expect(tester.widget<Text>(find.text('Caption')).style!.shadows, isNull);
+  });
+
   test(
     'Media3 subtitle metadata retains real IDs and prioritizes Turkish tracks',
     () {
