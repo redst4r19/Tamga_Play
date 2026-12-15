@@ -173,53 +173,6 @@ class _State extends ConsumerState<ServerFormPage> {
     if (value != null && mounted) setState(() => target.text = value);
   }
 
-  class _TvTextEditorDialog extends StatefulWidget {
-    const _TvTextEditorDialog({
-      required this.initialText,
-      required this.label,
-      required this.secret,
-    });
-
-    final String initialText;
-    final String label;
-    final bool secret;
-
-    @override
-    State<_TvTextEditorDialog> createState() => _TvTextEditorDialogState();
-  }
-
-  class _TvTextEditorDialogState extends State<_TvTextEditorDialog> {
-    late final _draft = TextEditingController(text: widget.initialText);
-
-    @override
-    void dispose() {
-      _draft.dispose();
-      super.dispose();
-    }
-
-    @override
-    Widget build(BuildContext context) {
-      return AlertDialog(
-        title: Text(widget.label),
-        content: TextField(
-          controller: _draft,
-          autofocus: true,
-          obscureText: widget.secret,
-          textInputAction: TextInputAction.done,
-          onSubmitted: (text) => Navigator.pop(context, text),
-          decoration: InputDecoration(labelText: widget.label),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Vazgeç')),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, _draft.text),
-            child: const Text('Tamam'),
-          ),
-        ],
-      );
-    }
-  }
-
   Widget _entry(TextEditingController controller, String label,
       {bool secret = false, TextInputType? keyboardType}) {
     if (!_tvMode) {
@@ -376,6 +329,53 @@ class _State extends ConsumerState<ServerFormPage> {
           label: const Text('Kaydet ve içeriği yükle'),
         ),
       ]),
+    );
+  }
+}
+
+class _TvTextEditorDialog extends StatefulWidget {
+  const _TvTextEditorDialog({
+    required this.initialText,
+    required this.label,
+    required this.secret,
+  });
+
+  final String initialText;
+  final String label;
+  final bool secret;
+
+  @override
+  State<_TvTextEditorDialog> createState() => _TvTextEditorDialogState();
+}
+
+class _TvTextEditorDialogState extends State<_TvTextEditorDialog> {
+  late final _draft = TextEditingController(text: widget.initialText);
+
+  @override
+  void dispose() {
+    _draft.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.label),
+      content: TextField(
+        controller: _draft,
+        autofocus: true,
+        obscureText: widget.secret,
+        textInputAction: TextInputAction.done,
+        onSubmitted: (text) => Navigator.pop(context, text),
+        decoration: InputDecoration(labelText: widget.label),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Vazgeç')),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, _draft.text),
+          child: const Text('Tamam'),
+        ),
+      ],
     );
   }
 }
