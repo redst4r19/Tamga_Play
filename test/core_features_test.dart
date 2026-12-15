@@ -28,6 +28,7 @@ import 'package:iptv_player/data/content_repository.dart';
 import 'package:iptv_player/data/parsers/m3u_parser.dart';
 import 'package:iptv_player/features/common/widgets.dart';
 import 'package:iptv_player/features/browse/live_preview_layout.dart';
+import 'package:iptv_player/features/player/control_key_activity.dart';
 import 'package:iptv_player/features/player/seek_action_button.dart';
 import 'package:iptv_player/features/player/subtitle_caption.dart';
 import 'package:iptv_player/features/player/subtitle_style_dialog.dart';
@@ -36,6 +37,50 @@ import 'package:sqlite3/sqlite3.dart' show sqlite3;
 import 'package:video_player/video_player.dart' as media3;
 
 void main() {
+  testWidgets('control key activity resets timeout even when child consumes it',
+      (tester) async {
+    final controlsFocus = FocusNode();
+    final childFocus = FocusNode();
+    var hides = 0;
+    final timer = ControlsHideTimer(() => hides++);
+    addTearDown(() {
+      timer.cancel();
+      controlsFocus.dispose();
+      childFocus.dispose();
+    });
+    await tester.pumpWidget(MaterialApp(
+      home: Focus(
+        focusNode: controlsFocus,
+        child: ControlKeyActivity(
+          focusNode: controlsFocus,
+          onActivity: () => timer.reset(suspended: false),
+          child: Focus(
+            focusNode: childFocus,
+            autofocus: true,
+            onKeyEvent: (_, __) => KeyEventResult.handled,
+            child: const SizedBox(),
+          ),
+        ),
+      ),
+    ));
+    await tester.pump();
+    expect(childFocus.hasPrimaryFocus, isTrue);
+    timer.reset(suspended: false);
+    await tester.pump(const Duration(seconds: 9));
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump(const Duration(seconds: 9));
+    await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowRight);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump(const Duration(seconds: 9));
+    expect(hides, 0);
+    await tester.pump(const Duration(seconds: 1));
+    expect(hides, 1);
+    await tester.pumpWidget(const SizedBox());
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump(const Duration(seconds: 10));
+    expect(hides, 1);
+  });
+
   testWidgets('subtitle presets update the preview and persist on reopening',
       (tester) async {
     final db = AppDb.openAt(':memory:');

@@ -24,6 +24,7 @@ import '../../core/media3_subtitles.dart';
 import '../../core/util/subtitle_captions.dart';
 import '../../core/util/text.dart';
 import '../../data/net.dart';
+import 'control_key_activity.dart';
 import 'play_queue.dart';
 import 'player_service.dart';
 import 'seek_action_button.dart';
@@ -794,28 +795,26 @@ class _State extends ConsumerState<PlayerPage> {
                     bottom: 0,
                     child: Focus(
                       focusNode: _controlsFocus,
-                      onKeyEvent: (_, event) {
-                        if (event is KeyDownEvent || event is KeyRepeatEvent) {
-                          _poke();
-                        }
-                        return KeyEventResult.ignored;
-                      },
-                      child: Listener(
-                        onPointerDown: (event) {
-                          _controlPointers.add(event.pointer);
-                          _poke();
-                        },
-                        onPointerUp: (event) {
-                          _controlPointers.remove(event.pointer);
-                          if (controls) _poke();
-                        },
-                        onPointerCancel: (event) {
-                          _controlPointers.remove(event.pointer);
-                          if (controls) _poke();
-                        },
-                        child: FocusTraversalGroup(
-                          policy: ReadingOrderTraversalPolicy(),
-                          child: _overlay(),
+                      child: ControlKeyActivity(
+                        focusNode: _controlsFocus,
+                        onActivity: _scheduleHide,
+                        child: Listener(
+                          onPointerDown: (event) {
+                            _controlPointers.add(event.pointer);
+                            _poke();
+                          },
+                          onPointerUp: (event) {
+                            _controlPointers.remove(event.pointer);
+                            if (controls) _poke();
+                          },
+                          onPointerCancel: (event) {
+                            _controlPointers.remove(event.pointer);
+                            if (controls) _poke();
+                          },
+                          child: FocusTraversalGroup(
+                            policy: ReadingOrderTraversalPolicy(),
+                            child: _overlay(),
+                          ),
                         ),
                       ),
                     ),
