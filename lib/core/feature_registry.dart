@@ -20,7 +20,7 @@ class FeatureRegistry {
     TamgaFeature.libmpvPlayback: FeatureAvailability.available,
     TamgaFeature.livePreview: FeatureAvailability.available,
     TamgaFeature.subtitleStyling: FeatureAvailability.available,
-    TamgaFeature.embeddedSubtitleSelection: FeatureAvailability.notImplemented,
+    TamgaFeature.embeddedSubtitleSelection: FeatureAvailability.available,
     TamgaFeature.cloudSync: FeatureAvailability.notImplemented,
     TamgaFeature.streamRecording: FeatureAvailability.notImplemented,
   };

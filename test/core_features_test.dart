@@ -10,6 +10,7 @@ import 'package:iptv_player/core/db/app_database.dart';
 import 'package:iptv_player/core/feature_registry.dart';
 import 'package:iptv_player/core/models.dart';
 import 'package:iptv_player/core/playback_engine.dart';
+import 'package:iptv_player/core/media3_subtitles.dart';
 import 'package:iptv_player/core/settings.dart';
 import 'package:iptv_player/core/tamga_themes.dart';
 import 'package:iptv_player/core/util/back_key_latch.dart';
@@ -24,6 +25,68 @@ import 'package:iptv_player/features/common/widgets.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 void main() {
+  test(
+    'Media3 subtitle metadata retains real IDs and prioritizes Turkish tracks',
+    () {
+      final english = Media3SubtitleTrack.fromMap({
+        'groupIndex': 2,
+        'trackIndex': 0,
+        'label': 'English',
+        'language': 'en',
+        'mimeType': 'text/vtt',
+        'selected': true,
+      });
+      final turkish = Media3SubtitleTrack.fromMap({
+        'groupIndex': 1,
+        'trackIndex': 1,
+        'label': null,
+        'language': 'tr-TR',
+        'mimeType': 'application/x-subrip',
+        'selected': false,
+      });
+      expect(turkish.id, '1:1');
+      expect(turkish.displayName, 'tr-TR');
+      expect(compareMedia3SubtitleTracks(turkish, english), lessThan(0));
+      expect(english.copyWith(selected: false).selected, isFalse);
+      expect(
+        () => Media3SubtitleTrack.fromMap({'groupIndex': 'bad'}),
+        throwsFormatException,
+      );
+    },
+  );
+
+  test(
+    'Media3 subtitle bridge requests tracks from the existing player instance',
+    () async {
+      const channel = MethodChannel('com.tamga.play/media3_subtitles');
+      final calls = <MethodCall>[];
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        return [
+          {
+            'groupIndex': 0,
+            'trackIndex': 1,
+            'label': 'Türkçe',
+            'language': 'tr',
+            'mimeType': 'text/vtt',
+            'selected': true,
+          },
+        ];
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+      final tracks = await Media3SubtitleBridge().tracks(42);
+
+      expect(calls.single.method, 'getTracks');
+      expect(calls.single.arguments, {'playerId': 42});
+      expect(tracks.single.id, '0:1');
+      expect(tracks.single.isTurkish, isTrue);
+      expect(tracks.single.selected, isTrue);
+    },
+  );
+
   test('back key latch accepts once until the physical key is released', () {
     final latch = BackKeyLatch();
     expect(latch.acceptDown(), isTrue);
@@ -342,7 +405,7 @@ not a cue
     );
     expect(
       FeatureRegistry.availability(TamgaFeature.embeddedSubtitleSelection),
-      FeatureAvailability.notImplemented,
+      FeatureAvailability.available,
     );
     expect(FeatureRegistry.paymentGatingEnabled, isFalse);
   });

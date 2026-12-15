@@ -15,6 +15,7 @@ import '../../core/device_profile.dart';
 import '../../core/playback_engine.dart';
 import '../../core/providers.dart';
 import '../../core/util/back_key_latch.dart';
+import '../../core/media3_subtitles.dart';
 import '../../core/util/subtitle_captions.dart';
 import '../../core/util/text.dart';
 import '../../data/net.dart';
@@ -43,6 +44,12 @@ class _State extends ConsumerState<PlayerPage> {
   late PlaybackEngine _engine;
   media3.VideoPlayerController? _media3;
   List<media3.VideoAudioTrack> _media3AudioTracks = [];
+  final _media3SubtitleBridge = Media3SubtitleBridge();
+  List<Media3SubtitleTrack> _media3SubtitleTracks = const [];
+  List<String> _media3NativeSubtitleCues = const [];
+  StreamSubscription<List<String>>? _media3SubtitleCueSubscription;
+  String? _selectedMedia3SubtitleTrackId;
+  String? _media3SubtitleBridgeError;
   List<SubtitleCue> _media3SubtitleCues = const [];
   String? _media3SubtitleName;
   bool _media3SubtitlesEnabled = true, _modalActive = false;
@@ -158,6 +165,10 @@ class _State extends ConsumerState<PlayerPage> {
     errorMessage = null;
     showNext = false;
     _media3SubtitleCues = const [];
+    _media3NativeSubtitleCues = const [];
+    _media3SubtitleTracks = const [];
+    _selectedMedia3SubtitleTrackId = null;
+    _media3SubtitleBridgeError = null;
     _media3SubtitleName = null;
     _media3SubtitlesEnabled = true;
     if (entry.item != null) repo.addHistory(entry.item!, epTitle: entry.epTitle);
@@ -193,6 +204,7 @@ class _State extends ConsumerState<PlayerPage> {
     _media3 = controller;
     await controller.initialize();
     controller.addListener(_onMedia3Changed);
+    if (Platform.isAndroid) await _attachMedia3Subtitles(controller);
     if (start != null) await controller.seekTo(start);
     if (controller.isAudioTrackSupportAvailable()) {
       _media3AudioTracks = await controller.getAudioTracks();
@@ -252,9 +264,75 @@ class _State extends ConsumerState<PlayerPage> {
     final controller = _media3;
     _media3 = null;
     _media3AudioTracks = [];
+    final cueSubscription = _media3SubtitleCueSubscription;
+    _media3SubtitleCueSubscription = null;
+    await cueSubscription?.cancel();
+    _media3SubtitleTracks = const [];
+    _media3NativeSubtitleCues = const [];
+    _selectedMedia3SubtitleTrackId = null;
+    _media3SubtitleBridgeError = null;
     if (controller != null) {
       controller.removeListener(_onMedia3Changed);
       await controller.dispose();
+    }
+  }
+
+  Future<void> _attachMedia3Subtitles(
+    media3.VideoPlayerController controller,
+  ) async {
+    final playerId = controller.playerId;
+    _media3SubtitleCueSubscription = _media3SubtitleBridge.cues(playerId).listen(
+      (cues) {
+        if (!mounted || !identical(_media3, controller)) return;
+        setState(() => _media3NativeSubtitleCues = cues);
+      },
+      onError: (Object _, StackTrace __) {
+        if (!mounted || !identical(_media3, controller)) return;
+        setState(() {
+          _media3SubtitleBridgeError = 'Media3 altyazı verisi okunamadı.';
+        });
+      },
+    );
+    await _refreshMedia3SubtitleTracks(controller);
+  }
+
+  Future<void> _refreshMedia3SubtitleTracks(
+    media3.VideoPlayerController controller,
+  ) async {
+    try {
+      final tracks = await _media3SubtitleBridge.tracks(controller.playerId);
+      if (!mounted || !identical(_media3, controller)) return;
+      final sorted = [...tracks]..sort(compareMedia3SubtitleTracks);
+      String? selectedId;
+      for (final track in tracks) {
+        if (track.selected) {
+          selectedId = track.id;
+          break;
+        }
+      }
+      setState(() {
+        _media3SubtitleTracks = sorted;
+        _selectedMedia3SubtitleTrackId = selectedId;
+        _media3SubtitleBridgeError = null;
+      });
+    } on PlatformException {
+      if (mounted && identical(_media3, controller)) {
+        setState(() {
+          _media3SubtitleBridgeError = 'Media3 altyazı parça bilgisi alınamadı.';
+        });
+      }
+    } on MissingPluginException {
+      if (mounted && identical(_media3, controller)) {
+        setState(() {
+          _media3SubtitleBridgeError = 'Bu Android oynatıcı altyazı parçası sunmuyor.';
+        });
+      }
+    } on FormatException {
+      if (mounted && identical(_media3, controller)) {
+        setState(() {
+          _media3SubtitleBridgeError = 'Media3 altyazı parça bilgisi geçersiz.';
+        });
+      }
     }
   }
 
@@ -464,7 +542,9 @@ class _State extends ConsumerState<PlayerPage> {
                 },
               ),
             ),
-            if (_media3SubtitlesEnabled && _media3SubtitleCues.isNotEmpty)
+            if (_media3SubtitlesEnabled &&
+                (_media3SubtitleCues.isNotEmpty ||
+                    _media3NativeSubtitleCues.isNotEmpty))
               ValueListenableBuilder<media3.VideoPlayerValue>(
                 valueListenable: controller,
                 builder: (context, value, _) => _media3Caption(value.position),
@@ -521,6 +601,10 @@ class _State extends ConsumerState<PlayerPage> {
   }
 
   Widget _media3Caption(Duration position) {
+    if (!_media3SubtitlesEnabled) return const SizedBox.expand();
+    if (_media3NativeSubtitleCues.isNotEmpty) {
+      return _styledMedia3Caption(_media3NativeSubtitleCues.join('\n'));
+    }
     SubtitleCue? active;
     for (final cue in _media3SubtitleCues) {
       if (position >= cue.start && position < cue.end) {
@@ -529,6 +613,10 @@ class _State extends ConsumerState<PlayerPage> {
       }
     }
     if (active == null) return const SizedBox.expand();
+    return _styledMedia3Caption(active.text);
+  }
+
+  Widget _styledMedia3Caption(String text) {
     final bottom = switch (sub.position) {
       0 => 20.0,
       1 => 72.0,
@@ -558,7 +646,7 @@ class _State extends ConsumerState<PlayerPage> {
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
             child: Text(
-              active.text,
+              text,
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: foreground,
@@ -686,6 +774,82 @@ class _State extends ConsumerState<PlayerPage> {
       await _styleDialog();
       return;
     }
+    final controller = _media3;
+    if (controller == null) return;
+    if (value == 'refreshTracks') {
+      await _refreshMedia3SubtitleTracks(controller);
+      return;
+    }
+    if (value == 'preferTurkish') {
+      try {
+        await _media3SubtitleBridge.preferTurkish(controller.playerId);
+        if (mounted) {
+          setState(() {
+            _media3SubtitleCues = const [];
+            _media3SubtitleName = null;
+            _media3SubtitlesEnabled = true;
+          });
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        await _refreshMedia3SubtitleTracks(controller);
+      } on PlatformException {
+        _showMedia3SubtitleError('Türkçe altyazı tercihi uygulanamadı.');
+      }
+      return;
+    }
+    if (value == 'disableNative') {
+      try {
+        await _media3SubtitleBridge.disableTracks(controller.playerId);
+        if (mounted) {
+          setState(() {
+            _selectedMedia3SubtitleTrackId = null;
+            _media3NativeSubtitleCues = const [];
+            _media3SubtitleTracks = [
+              for (final track in _media3SubtitleTracks)
+                track.copyWith(selected: false),
+            ];
+          });
+        }
+      } on PlatformException {
+        _showMedia3SubtitleError('Gömülü altyazı kapatılamadı.');
+      }
+      return;
+    }
+    if (value.startsWith('track:')) {
+      final idParts = value.substring('track:'.length).split(':');
+      if (idParts.length != 2) return;
+      final groupIndex = int.tryParse(idParts[0]);
+      final trackIndex = int.tryParse(idParts[1]);
+      if (groupIndex == null || trackIndex == null) return;
+      Media3SubtitleTrack? selected;
+      for (final track in _media3SubtitleTracks) {
+        if (track.groupIndex == groupIndex && track.trackIndex == trackIndex) {
+          selected = track;
+          break;
+        }
+      }
+      final selectedTrack = selected;
+      if (selectedTrack == null) return;
+      try {
+        await _media3SubtitleBridge.selectTrack(controller.playerId, selectedTrack);
+        if (mounted) {
+          setState(() {
+            _selectedMedia3SubtitleTrackId = selectedTrack.id;
+            _media3SubtitleTracks = [
+              for (final track in _media3SubtitleTracks)
+                track.copyWith(selected: track.id == selectedTrack.id),
+            ];
+            _media3SubtitleCues = const [];
+            _media3SubtitleName = null;
+            _media3SubtitlesEnabled = true;
+          });
+        }
+      } on PlatformException {
+        _showMedia3SubtitleError('Media3 altyazı parçası seçilemedi.');
+      }
+      return;
+    }
+    if (value != 'file') return;
     final picked = await FilePicker.platform.pickFiles(type: FileType.any);
     final path = picked?.files.single.path;
     if (path == null) return;
@@ -718,11 +882,24 @@ class _State extends ConsumerState<PlayerPage> {
       return;
     }
     if (mounted) {
-      setState(() {
-        _media3SubtitleCues = cues;
-        _media3SubtitleName = File(path).uri.pathSegments.last;
-        _media3SubtitlesEnabled = true;
-      });
+      try {
+        await _media3SubtitleBridge.disableTracks(controller.playerId);
+        setState(() {
+          _selectedMedia3SubtitleTrackId = null;
+          _media3NativeSubtitleCues = const [];
+          _media3SubtitleCues = cues;
+          _media3SubtitleName = File(path).uri.pathSegments.last;
+          _media3SubtitlesEnabled = true;
+        });
+      } on PlatformException {
+        _showMedia3SubtitleError('Önceki Media3 altyazısı kapatılamadı.');
+      }
+    }
+  }
+
+  void _showMedia3SubtitleError(String message) {
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
     }
   }
 
@@ -882,27 +1059,62 @@ class _State extends ConsumerState<PlayerPage> {
                   PopupMenuItem(value: track, child: Text(_trackName(track))),
               ], ps.player.setAudioTrack),
             if (_usingMedia3)
-              _menu<String>(Icons.subtitles_outlined, 'Altyazı', [
-                const PopupMenuItem<String>(
-                  enabled: false,
-                  child: Text('Gömülü track seçimi bu oynatıcıda sunulmuyor'),
-                ),
-                if (_media3SubtitleName != null)
+              _menu<String>(
+                Icons.subtitles_outlined,
+                'Altyazı',
+                [
+                for (final track in _media3SubtitleTracks)
                   PopupMenuItem(
-                    value: 'toggle',
-                    child: Text(_media3SubtitlesEnabled
-                        ? 'Altyazıyı kapat'
-                        : 'Altyazıyı aç: $_media3SubtitleName'),
+                    value: 'track:${track.id}',
+                    child: Row(
+                      children: [
+                        Expanded(child: Text(track.displayName)),
+                        if (_selectedMedia3SubtitleTrackId == track.id)
+                          const Icon(Icons.check, size: 18),
+                      ],
+                    ),
+                  ),
+                if (_media3SubtitleTracks.isEmpty)
+                  PopupMenuItem<String>(
+                    enabled: false,
+                    child: Text(
+                      _media3SubtitleBridgeError ??
+                          'Bu akışta seçilebilir yazı altyazısı bulunamadı.',
+                    ),
                   ),
                 const PopupMenuItem<String>(
+                  value: 'preferTurkish',
+                  child: Text('Türkçe altyazıyı tercih et'),
+                ),
+                const PopupMenuItem<String>(
+                  value: 'disableNative',
+                  child: Text('Gömülü/HLS altyazıyı kapat'),
+                ),
+                const PopupMenuItem<String>(
+                  value: 'refreshTracks',
+                  child: Text('Altyazı parçalarını yenile'),
+                ),
+                const PopupMenuItem<String>(
                     value: 'file', child: Text('Harici SRT/VTT yükle…')),
+                if (_media3SubtitleName != null ||
+                    _selectedMedia3SubtitleTrackId != null)
+                  PopupMenuItem<String>(
+                    value: 'toggle',
+                    child: Text(
+                      _media3SubtitlesEnabled
+                          ? 'Altyazıyı gizle'
+                          : 'Altyazıyı göster',
+                    ),
+                  ),
                 if (_media3SubtitleName != null)
                   const PopupMenuItem<String>(
                       value: 'clear', child: Text('Harici altyazıyı kaldır')),
                 const PopupMenuDivider(),
                 const PopupMenuItem<String>(
                     value: 'style', child: Text('Altyazı görünümü…')),
-              ], _onMedia3SubMenu)
+                ],
+                _onMedia3SubMenu,
+              )
             else
               _menu<Object>(Icons.subtitles_outlined, 'Altyazı', [
                 for (final track in tracks.subtitle)

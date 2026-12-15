@@ -11,7 +11,7 @@ V1.5.1 beta, mevcut V1.4.2/V1.5.0 geliştirmesinin devamıdır; M3U/Xtream sağl
 - Özellik kullanılabilirliği için küçük bir kayıt tablosu eklendi. Mevcut özellikler ücretsizdir; bulut eşitleme ve akış kaydı henüz uygulanmamıştır. Ödeme/lisans zorlaması yoktur.
 - Oynatma motoru tercihi oynatıcı içi Cinema denetimlerinden kaldırılıp Ayarlar'da bırakılmıştır. Fiziksel geri tuşu bir basışta bir kez işlenir; tam ekran canlı önizlemeden çıkınca hatırlanan kanala odak geri yüklenir.
 
-Mevcut `video_player` genel API'si ses parçalarını seçebilir; gömülü/HLS altyazı parçalarını listeleyip seçme API'si sunmaz. Media3'te harici SRT/WebVTT dosyaları ve kayıtlı görünüm ayarları, libmpv'de mevcut altyazı parçası akışı korunmuştur. Gömülü Media3 altyazı seçimi uygulanmamıştır; sahte parça listesi gösterilmez ve yeni oynatıcı bağımlılığı eklenmemiştir.
+Android derlemesi, Media3 1.9.2 kullanan BSD lisanslı `video_player_android` 2.13.0'ın küçük yerel çatallamasını sabitler. Köprü, `video_player` ile aynı ExoPlayer örneğindeki gerçek yazı altyazısı parçalarını ve altyazı olaylarını okur/seçer; ikinci oynatıcı ya da sahte parça listesi yoktur. Media3'ün sunduğu gömülü/HLS yazı parçaları desteklenir. Bu katman metin gösterdiğinden yalnız bitmap içeren altyazı biçimleri listelenmez. Türkçe tercihi seçilebilir; mevcut harici SRT/WebVTT görünümü ve kayıtlı biçim ayarları, ayrıca libmpv'nin altyazı akışı korunmuştur.
 
 ## Derleme ve doğrulama
 
