@@ -14,6 +14,7 @@ import '../../core/providers.dart';
 import '../../core/settings.dart';
 import '../../core/util/back_key_latch.dart';
 import '../../core/util/live_preview.dart';
+import '../../core/util/browse_initial_selection.dart';
 import '../../core/util/series.dart';
 import '../../data/content_repository.dart';
 import '../../data/net.dart';
@@ -155,10 +156,13 @@ class _State extends ConsumerState<BrowsePage> {
           : rail.indexWhere((e) => e.spec.kind == widget.initialListKind);
       // İlk açılışta kilitsiz ilk gerçek kategoriyi seç (TR kategorileri en başta gelir).
       final i = rail.indexWhere((e) => e.cat != null && !e.cat!.locked);
-      sel = requested >= 0 ? requested : (i < 0 ? 0 : i);
       final last = prefs.read(_lastCategoryKey);
       final remembered = rail.indexWhere((e) => e.cat?.extId == last && !(e.cat?.locked ?? false));
-      if (remembered >= 0) sel = remembered;
+      sel = browseInitialSelection(
+        requested: requested,
+        remembered: remembered,
+        firstAvailable: i,
+      );
     } else {
       sel = math.min(sel, rail.length - 1);
     }

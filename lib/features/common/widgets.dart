@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/models.dart';
+import '../../core/tamga_ui_tokens.dart';
 import '../../core/util/text.dart';
 import '../../data/content_repository.dart';
 
@@ -81,7 +82,8 @@ class _TamgaActionCardState extends State<TamgaActionCard> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final radius = BorderRadius.circular(12);
+    final radius = BorderRadius.circular(TamgaUiTokens.cardRadius);
+    final reduceMotion = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
     return Focus(
       focusNode: _focusNode,
       autofocus: widget.autofocus,
@@ -101,7 +103,7 @@ class _TamgaActionCardState extends State<TamgaActionCard> {
                   Scrollable.ensureVisible(
                     context,
                     alignment: .5,
-                    duration: const Duration(milliseconds: 120),
+                    duration: reduceMotion ? Duration.zero : TamgaUiTokens.focusScroll,
                   ).then((_) {
                     if (mounted && _focusNode.hasFocus) widget.onFocused?.call();
                   }),
@@ -112,7 +114,7 @@ class _TamgaActionCardState extends State<TamgaActionCard> {
         }
       },
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 100),
+        duration: reduceMotion ? Duration.zero : TamgaUiTokens.focusAnimation,
         decoration: BoxDecoration(
           borderRadius: radius,
           border: Border.all(
@@ -158,7 +160,11 @@ class PosterImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ph = Center(child: Icon(icon, size: (size ?? 48) * 0.5, color: Colors.white24));
+    final placeholderColor =
+        Theme.of(context).colorScheme.onSurface.withValues(alpha: .6);
+    final ph = Center(
+      child: Icon(icon, size: (size ?? 48) * 0.5, color: placeholderColor),
+    );
     if (url == null || url!.isEmpty) return SizedBox(width: size, height: size, child: ph);
     return Image.network(
       url!,

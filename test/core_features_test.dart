@@ -16,6 +16,7 @@ import 'package:iptv_player/core/media3_playback.dart';
 import 'package:iptv_player/core/settings.dart';
 import 'package:iptv_player/core/tamga_themes.dart';
 import 'package:iptv_player/core/util/back_key_latch.dart';
+import 'package:iptv_player/core/util/browse_initial_selection.dart';
 import 'package:iptv_player/core/util/controls_hide_timer.dart';
 import 'package:iptv_player/core/util/deferred_resume.dart';
 import 'package:iptv_player/core/util/playback_seek.dart';
@@ -37,6 +38,58 @@ import 'package:sqlite3/sqlite3.dart' show sqlite3;
 import 'package:video_player/video_player.dart' as media3;
 
 void main() {
+  test('explicit browse destinations take priority over remembered categories', () {
+    expect(browseInitialSelection(requested: 0, remembered: 4, firstAvailable: 2), 0);
+    expect(browseInitialSelection(requested: -1, remembered: 4, firstAvailable: 2), 4);
+    expect(browseInitialSelection(requested: -1, remembered: -1, firstAvailable: 2), 2);
+    expect(browseInitialSelection(requested: -1, remembered: -1, firstAvailable: -1), 0);
+  });
+
+  testWidgets('media cards respect the reduce-motion accessibility setting',
+      (tester) async {
+    Widget card(bool reduced) => MaterialApp(
+      home: MediaQuery(
+        data: MediaQueryData(disableAnimations: reduced),
+        child: TamgaActionCard(
+          onActivate: () {},
+          onLongActivate: () {},
+          child: const Text('Media'),
+        ),
+      ),
+    );
+    await tester.pumpWidget(card(false));
+    final animation = find.descendant(
+      of: find.byType(TamgaActionCard),
+      matching: find.byType(AnimatedContainer),
+    );
+    expect(tester.widget<AnimatedContainer>(animation).duration,
+        greaterThan(Duration.zero));
+    await tester.pumpWidget(card(true));
+    expect(tester.widget<AnimatedContainer>(animation).duration, Duration.zero);
+  });
+
+  testWidgets('poster placeholders remain visible in light and dark themes',
+      (tester) async {
+    for (final index in [0, 7]) {
+      final theme = tamgaTheme(index);
+      await tester.pumpWidget(MaterialApp(
+        theme: theme,
+        home: const Scaffold(body: PosterImage(null, icon: Icons.movie)),
+      ));
+      final icon = tester.widget<Icon>(find.byIcon(Icons.movie));
+      final foreground = Color.alphaBlend(icon.color!, theme.scaffoldBackgroundColor);
+      final foregroundLuminance = foreground.computeLuminance();
+      final backgroundLuminance = theme.scaffoldBackgroundColor.computeLuminance();
+      final lighter = foregroundLuminance > backgroundLuminance
+          ? foregroundLuminance
+          : backgroundLuminance;
+      final darker = foregroundLuminance < backgroundLuminance
+          ? foregroundLuminance
+          : backgroundLuminance;
+      expect((lighter + .05) / (darker + .05), greaterThanOrEqualTo(3));
+    }
+  });
+
   testWidgets('control key activity resets timeout even when child consumes it',
       (tester) async {
     final controlsFocus = FocusNode();

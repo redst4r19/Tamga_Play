@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/models.dart';
 import '../../core/providers.dart';
+import '../../core/tamga_ui_tokens.dart';
 import '../browse/browse_page.dart';
 import '../diagnostics/connection_diagnostics_page.dart';
 import '../common/pin_dialog.dart';
@@ -110,8 +111,8 @@ class HomePage extends ConsumerWidget {
       body: GridView.extent(
         maxCrossAxisExtent: 220,
         padding: const EdgeInsets.all(16),
-        mainAxisSpacing: 12,
-        crossAxisSpacing: 12,
+        mainAxisSpacing: TamgaUiTokens.gridSpacing,
+        crossAxisSpacing: TamgaUiTokens.gridSpacing,
         children: [
           for (var i = 0; i < tiles.length; i++)
             Card(
@@ -119,14 +120,25 @@ class HomePage extends ConsumerWidget {
               child: InkWell(
                 autofocus: i == 0,
                 focusColor: Theme.of(context).colorScheme.primary.withValues(alpha: .24),
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(TamgaUiTokens.cardRadius),
                 onTap: tiles[i].$3,
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     Icon(tiles[i].$1, size: 44),
                     const SizedBox(height: 10),
-                    Text(tiles[i].$2, style: Theme.of(context).textTheme.titleMedium),
+                    Flexible(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        child: Text(
+                          tiles[i].$2,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ),
