@@ -212,7 +212,7 @@ class _State extends ConsumerState<PlayerPage> {
     await controller.initialize();
     controller.addListener(_onMedia3Changed);
     if (Platform.isAndroid) await _attachMedia3Subtitles(controller);
-    if (start != null) await controller.seekTo(start);
+    if (start != null && start > Duration.zero) await _seek(start);
     if (controller.isAudioTrackSupportAvailable()) {
       _media3AudioTracks = await controller.getAudioTracks();
     }
@@ -368,6 +368,14 @@ class _State extends ConsumerState<PlayerPage> {
 
   Future<void> _seek(Duration position) async {
     final target = clampSeekPosition(position, _duration);
+    if (target == null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Süre bilinmediği için bu içerikte konum değiştirilemiyor.'),
+        ));
+      }
+      return;
+    }
     if (_usingMedia3) {
       await _media3?.seekTo(target);
     } else {

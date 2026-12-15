@@ -129,9 +129,12 @@ void main() {
         const Duration(seconds: 70));
   });
 
-  test('seek targets only clamp below zero when duration is unknown', () {
-    expect(clampSeekPosition(const Duration(seconds: 30), Duration.zero),
-        const Duration(seconds: 30));
+  test('seek targets are rejected when duration is unknown', () {
+    expect(clampSeekPosition(const Duration(seconds: 30), Duration.zero), isNull);
+    expect(
+      clampSeekPosition(const Duration(seconds: -10), const Duration(seconds: -1)),
+      isNull,
+    );
   });
 
   group('series grouping', () {
