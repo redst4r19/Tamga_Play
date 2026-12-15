@@ -36,6 +36,8 @@ class _State extends ConsumerState<ServerFormPage> {
   bool busy = false;
   bool _tvMode = Platform.isAndroid;
   TextEditingController? _focusedField;
+  TextEditingController? _armedEditor;
+  LogicalKeyboardKey? _armedConfirmKey;
   final Map<TextEditingController, FocusNode> _fieldFocuses = {};
 
   FocusNode _focusFor(TextEditingController controller) =>
@@ -195,6 +197,10 @@ class _State extends ConsumerState<ServerFormPage> {
       focusNode: focus,
       autofocus: controller == name,
       onFocusChange: (focused) {
+        if (!focused && identical(_armedEditor, controller)) {
+          _armedEditor = null;
+          _armedConfirmKey = null;
+        }
         if (mounted) {
           setState(() => _focusedField = focused ? controller : null);
           if (focused) {
@@ -218,8 +224,19 @@ class _State extends ConsumerState<ServerFormPage> {
             key != LogicalKeyboardKey.numpadEnter) {
           return KeyEventResult.ignored;
         }
-        if (event is KeyUpEvent) {
-          unawaited(edit());
+        if (event is KeyDownEvent) {
+          if (_armedConfirmKey == null) {
+            _armedEditor = controller;
+            _armedConfirmKey = key;
+          }
+        } else if (event is KeyUpEvent) {
+          final shouldEdit = identical(_armedEditor, controller) &&
+              _armedConfirmKey == key;
+          _armedEditor = null;
+          _armedConfirmKey = null;
+          if (shouldEdit) unawaited(edit());
+        } else if (event is KeyRepeatEvent) {
+          return KeyEventResult.handled;
         }
         return KeyEventResult.handled;
       },

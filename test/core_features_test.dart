@@ -14,6 +14,7 @@ import 'package:iptv_player/core/media3_subtitles.dart';
 import 'package:iptv_player/core/settings.dart';
 import 'package:iptv_player/core/tamga_themes.dart';
 import 'package:iptv_player/core/util/back_key_latch.dart';
+import 'package:iptv_player/core/util/playback_seek.dart';
 import 'package:iptv_player/core/util/live_preview.dart';
 import 'package:iptv_player/core/util/series.dart';
 import 'package:iptv_player/core/util/subtitle_captions.dart';
@@ -93,6 +94,19 @@ void main() {
     expect(latch.acceptDown(), isFalse);
     latch.release();
     expect(latch.acceptDown(), isTrue);
+  });
+
+  test('seek targets clamp at both ends when duration is known', () {
+    const duration = Duration(minutes: 2);
+    expect(clampSeekPosition(const Duration(seconds: -10), duration), Duration.zero);
+    expect(clampSeekPosition(const Duration(seconds: 130), duration), duration);
+    expect(clampSeekPosition(const Duration(seconds: 70), duration),
+        const Duration(seconds: 70));
+  });
+
+  test('seek targets only clamp below zero when duration is unknown', () {
+    expect(clampSeekPosition(const Duration(seconds: 30), Duration.zero),
+        const Duration(seconds: 30));
   });
 
   group('series grouping', () {

@@ -16,6 +16,7 @@ import '../../core/feature_registry.dart';
 import '../../core/playback_engine.dart';
 import '../../core/providers.dart';
 import '../../core/util/back_key_latch.dart';
+import '../../core/util/playback_seek.dart';
 import '../../core/media3_subtitles.dart';
 import '../../core/util/subtitle_captions.dart';
 import '../../core/util/text.dart';
@@ -92,6 +93,7 @@ class _State extends ConsumerState<PlayerPage> {
   @override
   void initState() {
     super.initState();
+    _controlsFocus.addListener(_onControlsFocusChanged);
     if (_mobile) SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     WakelockPlus.enable();
     final settings = ref.read(settingsProvider);
@@ -361,7 +363,7 @@ class _State extends ConsumerState<PlayerPage> {
   }
 
   Future<void> _seek(Duration position) async {
-    final target = position < Duration.zero ? Duration.zero : position;
+    final target = clampSeekPosition(position, _duration);
     if (_usingMedia3) {
       await _media3?.seekTo(target);
     } else {
@@ -416,10 +418,18 @@ class _State extends ConsumerState<PlayerPage> {
 
   void _scheduleHide() {
     _hide?.cancel();
-    if (_modalActive) return;
+    if (_modalActive || _controlsFocus.hasFocus) return;
     _hide = Timer(const Duration(seconds: 10), () {
       if (mounted) _dismissControls();
     });
+  }
+
+  void _onControlsFocusChanged() {
+    if (_controlsFocus.hasFocus) {
+      _hide?.cancel();
+    } else if (controls) {
+      _scheduleHide();
+    }
   }
 
   void _dismissControls() {
@@ -451,6 +461,7 @@ class _State extends ConsumerState<PlayerPage> {
       return KeyEventResult.handled;
     }
     if (!_focus.hasPrimaryFocus) return KeyEventResult.ignored;
+    if (e is KeyRepeatEvent) return KeyEventResult.handled;
 
     void seek(int secs) {
       _seek(_position + Duration(seconds: secs));
@@ -1419,6 +1430,7 @@ class _State extends ConsumerState<PlayerPage> {
       s.cancel();
     }
     _focus.dispose();
+    _controlsFocus.removeListener(_onControlsFocusChanged);
     _controlsFocus.dispose();
     _firstControlFocus.dispose();
     unawaited(_disposeMedia3());
