@@ -42,6 +42,7 @@ import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnit;
 import org.mockito.junit.MockitoRule;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
 import org.robolectric.shadows.ShadowLooper;
 
 /**
@@ -103,6 +104,7 @@ public final class VideoPlayerTest {
   }
 
   @Test
+  @Config(sdk = 35)
   public void seekableDurationRequiresKnownSeekableMedia() {
     VideoPlayer videoPlayer = createVideoPlayer();
     when(mockExoPlayer.getDuration()).thenReturn(C.TIME_UNSET, 60000L, 60000L);
