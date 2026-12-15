@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -26,6 +27,7 @@ import 'package:iptv_player/data/content_repository.dart';
 import 'package:iptv_player/data/parsers/m3u_parser.dart';
 import 'package:iptv_player/features/common/widgets.dart';
 import 'package:iptv_player/features/browse/live_preview_layout.dart';
+import 'package:iptv_player/features/servers/server_form_page.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 void main() {
@@ -673,6 +675,48 @@ not a cue
     await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
     await tester.pump();
     expect(secondActivations, 1);
+  });
+
+  testWidgets('TV password editor does not reopen on the dialog confirm release',
+      (tester) async {
+    await tester.pumpWidget(ProviderScope(
+      child: MaterialApp(
+        home: ServerFormPage(
+          detectTvMode: () async => true,
+          server: const Server(
+            id: 1,
+            name: 'Provider',
+            type: SourceType.xtream,
+            url: 'https://example.test',
+            username: 'test',
+          ),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    final passwordFocus = tester
+        .widgetList<Focus>(find.ancestor(
+          of: find.text('Şifre'),
+          matching: find.byType(Focus),
+        ))
+        .firstWhere((focus) =>
+            focus.focusNode?.debugLabel?.startsWith('server-field-') ?? false)
+        .focusNode!;
+    passwordFocus.requestFocus();
+    await tester.pumpAndSettle();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), 'new-password');
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.text('••••••••'), findsOneWidget);
   });
 
   test('favorites and history persist without replacing item records', () {

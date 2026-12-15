@@ -18,9 +18,16 @@ import '../home/home_page.dart';
 /// Sunucu ekleme/düzenleme (ve ilk kurulum sihirbazı).
 /// Kaynaklar: yerel M3U dosyası, M3U URL'si, Xtream Codes API.
 class ServerFormPage extends ConsumerStatefulWidget {
-  const ServerFormPage({super.key, this.server, this.firstRun = false});
+  const ServerFormPage({
+    super.key,
+    this.server,
+    this.firstRun = false,
+    this.detectTvMode,
+  });
   final Server? server;
   final bool firstRun;
+  @visibleForTesting
+  final Future<bool> Function()? detectTvMode;
   @override
   ConsumerState<ServerFormPage> createState() => _State();
 }
@@ -64,7 +71,7 @@ class _State extends ConsumerState<ServerFormPage> {
   }
 
   Future<void> _detectTvMode() async {
-    final isTv = await isAndroidTvDevice();
+    final isTv = await (widget.detectTvMode?.call() ?? isAndroidTvDevice());
     if (mounted) setState(() => _tvMode = isTv);
   }
 
@@ -131,9 +138,9 @@ class _State extends ConsumerState<ServerFormPage> {
         Navigator.pop(context, saved);
       }
     } on StateError catch (e) {
-      setState(() => error = e.message);
+      if (mounted) setState(() => error = e.message);
     } catch (e) {
-      setState(() => error = '$e'.replaceFirst('Exception: ', ''));
+      if (mounted) setState(() => error = '$e'.replaceFirst('Exception: ', ''));
     } finally {
       if (mounted) setState(() => busy = false);
     }
