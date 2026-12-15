@@ -16,6 +16,7 @@ import '../../core/feature_registry.dart';
 import '../../core/playback_engine.dart';
 import '../../core/providers.dart';
 import '../../core/util/back_key_latch.dart';
+import '../../core/util/controls_hide_timer.dart';
 import '../../core/util/playback_seek.dart';
 import '../../core/media3_subtitles.dart';
 import '../../core/util/subtitle_captions.dart';
@@ -65,7 +66,11 @@ class _State extends ConsumerState<PlayerPage> {
   bool controls = true, buffering = false, showNext = false;
   bool _completionHandled = false;
   final _backKeyLatch = BackKeyLatch();
-  Timer? _hide;
+  late final _hide = ControlsHideTimer(() {
+    if (mounted) _dismissControls();
+  });
+  bool _adjustingSlider = false;
+  final _controlPointers = <int>{};
   final _subs = <StreamSubscription<dynamic>>[];
   final _focus = FocusNode();
   final _controlsFocus = FocusNode(debugLabel: 'player-controls');
@@ -93,7 +98,6 @@ class _State extends ConsumerState<PlayerPage> {
   @override
   void initState() {
     super.initState();
-    _controlsFocus.addListener(_onControlsFocusChanged);
     if (_mobile) SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     WakelockPlus.enable();
     final settings = ref.read(settingsProvider);
@@ -411,29 +415,20 @@ class _State extends ConsumerState<PlayerPage> {
   }
 
   void _poke() {
-    _hide?.cancel();
     if (!controls && mounted) setState(() => controls = true);
     _scheduleHide();
   }
 
   void _scheduleHide() {
-    _hide?.cancel();
-    if (_modalActive || _controlsFocus.hasFocus) return;
-    _hide = Timer(const Duration(seconds: 10), () {
-      if (mounted) _dismissControls();
-    });
-  }
-
-  void _onControlsFocusChanged() {
-    if (_controlsFocus.hasFocus) {
-      _hide?.cancel();
-    } else if (controls) {
-      _scheduleHide();
-    }
+    _hide.reset(
+      suspended: _modalActive || _adjustingSlider || _controlPointers.isNotEmpty,
+    );
   }
 
   void _dismissControls() {
-    _hide?.cancel();
+    _hide.cancel();
+    _adjustingSlider = false;
+    _controlPointers.clear();
     if (!mounted) return;
     setState(() => controls = false);
     _focus.requestFocus();
@@ -461,7 +456,10 @@ class _State extends ConsumerState<PlayerPage> {
       return KeyEventResult.handled;
     }
     if (!_focus.hasPrimaryFocus) return KeyEventResult.ignored;
-    if (e is KeyRepeatEvent) return KeyEventResult.handled;
+    if (e is KeyRepeatEvent) {
+      _poke();
+      return KeyEventResult.handled;
+    }
 
     void seek(int secs) {
       _seek(_position + Duration(seconds: secs));
@@ -726,9 +724,23 @@ class _State extends ConsumerState<PlayerPage> {
                         }
                         return KeyEventResult.ignored;
                       },
-                      child: FocusTraversalGroup(
-                        policy: ReadingOrderTraversalPolicy(),
-                        child: _overlay(),
+                      child: Listener(
+                        onPointerDown: (event) {
+                          _controlPointers.add(event.pointer);
+                          _poke();
+                        },
+                        onPointerUp: (event) {
+                          _controlPointers.remove(event.pointer);
+                          if (controls) _poke();
+                        },
+                        onPointerCancel: (event) {
+                          _controlPointers.remove(event.pointer);
+                          if (controls) _poke();
+                        },
+                        child: FocusTraversalGroup(
+                          policy: ReadingOrderTraversalPolicy(),
+                          child: _overlay(),
+                        ),
                       ),
                     ),
                   ),
@@ -911,7 +923,7 @@ class _State extends ConsumerState<PlayerPage> {
   }
 
   Future<void> _showDiagnostics() async {
-    _hide?.cancel();
+    _hide.cancel();
     _modalActive = true;
     final controller = _media3;
     final size = _usingMedia3
@@ -972,17 +984,20 @@ class _State extends ConsumerState<PlayerPage> {
         itemBuilder: (_) => items,
         onOpened: () {
           _modalActive = true;
-          _hide?.cancel();
+          _hide.cancel();
         },
         onCanceled: () {
           _modalActive = false;
           _poke();
         },
         onSelected: (v) async {
-          _hide?.cancel();
-          await onSel(v);
-          _modalActive = false;
-          if (mounted) _poke();
+          _hide.cancel();
+          try {
+            await onSel(v);
+          } finally {
+            _modalActive = false;
+            if (mounted) _poke();
+          }
         },
       );
 
@@ -1255,8 +1270,14 @@ class _State extends ConsumerState<PlayerPage> {
                     _seek(Duration(milliseconds: v.round()));
                   }
                 : null,
-            onChangeStart: (_) => _poke(),
-            onChangeEnd: (_) => _poke(),
+            onChangeStart: (_) {
+              _adjustingSlider = true;
+              _poke();
+            },
+            onChangeEnd: (_) {
+              _adjustingSlider = false;
+              _poke();
+            },
           ),
         ),
         Text(dur > Duration.zero ? fmtDuration(dur) : 'Bilinmiyor',
@@ -1419,13 +1440,12 @@ class _State extends ConsumerState<PlayerPage> {
 
   @override
   void dispose() {
-    _hide?.cancel();
+    _hide.cancel();
     _saveProgress(force: true);
     for (final s in _subs) {
       s.cancel();
     }
     _focus.dispose();
-    _controlsFocus.removeListener(_onControlsFocusChanged);
     _controlsFocus.dispose();
     _firstControlFocus.dispose();
     unawaited(_disposeMedia3());

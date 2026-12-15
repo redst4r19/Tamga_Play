@@ -14,6 +14,7 @@ import 'package:iptv_player/core/media3_subtitles.dart';
 import 'package:iptv_player/core/settings.dart';
 import 'package:iptv_player/core/tamga_themes.dart';
 import 'package:iptv_player/core/util/back_key_latch.dart';
+import 'package:iptv_player/core/util/controls_hide_timer.dart';
 import 'package:iptv_player/core/util/playback_seek.dart';
 import 'package:iptv_player/core/util/live_preview.dart';
 import 'package:iptv_player/core/util/series.dart';
@@ -94,6 +95,29 @@ void main() {
     expect(latch.acceptDown(), isFalse);
     latch.release();
     expect(latch.acceptDown(), isTrue);
+  });
+
+  testWidgets('controls timeout resets on interaction and pauses while suspended',
+      (tester) async {
+    var hides = 0;
+    final timer = ControlsHideTimer(() => hides++);
+    addTearDown(timer.cancel);
+
+    timer.reset(suspended: false);
+    await tester.pump(const Duration(seconds: 9));
+    timer.reset(suspended: false);
+    await tester.pump(const Duration(seconds: 9));
+    expect(hides, 0);
+    timer.reset(suspended: true);
+    await tester.pump(const Duration(seconds: 20));
+    expect(hides, 0);
+    timer.reset(suspended: false);
+    await tester.pump(const Duration(seconds: 10));
+    expect(hides, 1);
+    timer.reset(suspended: false);
+    timer.cancel();
+    await tester.pump(const Duration(seconds: 10));
+    expect(hides, 1);
   });
 
   test('seek targets clamp at both ends when duration is known', () {
