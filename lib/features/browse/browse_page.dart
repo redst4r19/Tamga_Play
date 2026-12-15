@@ -322,11 +322,30 @@ class _State extends ConsumerState<BrowsePage> {
             ),
           ),
           const SizedBox(height: 8),
-          Text(
-            _previewItem?.name ?? 'Canlı TV önizlemesi',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.titleMedium,
+          Row(
+            children: [
+              PosterImage(
+                _previewItem?.logo,
+                size: 44,
+                fit: BoxFit.contain,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _previewItem?.name ?? 'Canlı TV önizlemesi',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    if (_previewItem case final item?)
+                      NowNextBar(repo: repo, item: item),
+                  ],
+                ),
+              ),
+            ],
           ),
           Row(
             children: [
