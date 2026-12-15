@@ -24,6 +24,7 @@ import 'package:iptv_player/data/catalog_writer.dart';
 import 'package:iptv_player/data/content_repository.dart';
 import 'package:iptv_player/data/parsers/m3u_parser.dart';
 import 'package:iptv_player/features/common/widgets.dart';
+import 'package:iptv_player/features/browse/live_preview_layout.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 void main() {
@@ -368,6 +369,39 @@ not a cue
       ),
       isFalse,
     );
+  });
+
+  testWidgets('compact TV preview and channel list fit side by side or stacked',
+      (tester) async {
+    Future<void> checkLayout(Size size, {required bool horizontal}) async {
+      await tester.pumpWidget(MaterialApp(
+        home: Center(
+          child: SizedBox.fromSize(
+            size: size,
+            child: const LivePreviewLayout(
+              channels: ColoredBox(key: ValueKey('channels'), color: Colors.blue),
+              preview: ColoredBox(key: ValueKey('preview'), color: Colors.black),
+            ),
+          ),
+        ),
+      ));
+      final channels = tester.getRect(find.byKey(const ValueKey('channels')));
+      final preview = tester.getRect(find.byKey(const ValueKey('preview')));
+      expect(channels.width, greaterThan(0));
+      expect(channels.height, greaterThan(0));
+      expect(preview.width, greaterThan(0));
+      expect(preview.height, greaterThan(0));
+      if (horizontal) {
+        expect(channels.right, lessThanOrEqualTo(preview.left));
+      } else {
+        expect(preview.bottom, lessThanOrEqualTo(channels.top));
+      }
+      expect(tester.takeException(), isNull);
+    }
+
+    await checkLayout(const Size(640, 300), horizontal: true);
+    await checkLayout(const Size(360, 500), horizontal: false);
+    await checkLayout(const Size(320, 100), horizontal: false);
   });
 
   test('Continue groups M3U episode progress and isolates providers', () {

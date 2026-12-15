@@ -25,6 +25,7 @@ import '../detail/detail_page.dart';
 import '../player/launch.dart';
 import '../player/play_queue.dart';
 import '../search/search_page.dart';
+import 'live_preview_layout.dart';
 
 /// Rayda gösterilen satır: gerçek kategori ya da sanal liste.
 class RailEntry {
@@ -202,9 +203,6 @@ class _State extends ConsumerState<BrowsePage> {
             return;
           }
           await _previewLiveChannel(it);
-          if (mounted && MediaQuery.sizeOf(context).width < 720) {
-            setState(() => _previewFullscreen = true);
-          }
           return;
         }
       }
@@ -287,7 +285,11 @@ class _State extends ConsumerState<BrowsePage> {
       return Center(
         child: _previewLoading
             ? const CircularProgressIndicator()
-            : Text(_previewError ?? 'Önizleme için bir kanal seçin.'),
+            : Text(
+                _previewError ?? 'Önizleme için bir kanal seçin.',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Colors.white),
+              ),
       );
     }
     return ClipRect(
@@ -361,6 +363,40 @@ class _State extends ConsumerState<BrowsePage> {
             ],
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _compactLivePreviewPane() {
+    return Padding(
+      padding: const EdgeInsets.all(6),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(8),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            const ColoredBox(color: Colors.black),
+            _previewVideo(),
+            if (_previewItem != null)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: ColoredBox(
+                  color: Colors.black87,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    child: Text(
+                      _previewItem!.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -675,7 +711,7 @@ class _State extends ConsumerState<BrowsePage> {
   @override
   Widget build(BuildContext context) {
     final wide = MediaQuery.sizeOf(context).width >= 720;
-    final showPreviewPane = section == Section.live && _isAndroidTv && wide;
+    final showPreviewPane = section == Section.live && _isAndroidTv;
     return Scaffold(
       appBar: _previewFullscreen ? null : _appBar(),
       drawer: wide || _previewFullscreen
@@ -708,7 +744,12 @@ class _State extends ConsumerState<BrowsePage> {
                           : _content(),
                     ),
                   ])
-                : _content(),
+                : showPreviewPane
+                    ? LivePreviewLayout(
+                        channels: _content(),
+                        preview: _compactLivePreviewPane(),
+                      )
+                    : _content(),
       ),
     );
   }
