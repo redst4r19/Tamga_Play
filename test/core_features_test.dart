@@ -15,6 +15,7 @@ import 'package:iptv_player/core/settings.dart';
 import 'package:iptv_player/core/tamga_themes.dart';
 import 'package:iptv_player/core/util/back_key_latch.dart';
 import 'package:iptv_player/core/util/controls_hide_timer.dart';
+import 'package:iptv_player/core/util/deferred_resume.dart';
 import 'package:iptv_player/core/util/playback_seek.dart';
 import 'package:iptv_player/core/util/live_preview.dart';
 import 'package:iptv_player/core/util/series.dart';
@@ -135,6 +136,45 @@ void main() {
       clampSeekPosition(const Duration(seconds: -10), const Duration(seconds: -1)),
       isNull,
     );
+  });
+
+  testWidgets('deferred resume waits for duration and respects cancellation',
+      (tester) async {
+    final resume = DeferredResume();
+    final targets = <Duration>[];
+    var timeouts = 0;
+    addTearDown(resume.cancel);
+
+    void start() => resume.start(
+          position: const Duration(seconds: 80),
+          onSeek: targets.add,
+          onTimeout: () => timeouts++,
+        );
+
+    start();
+    expect(resume.isPending, isTrue);
+    resume.durationAvailable(Duration.zero);
+    await tester.pump(const Duration(seconds: 9));
+    expect(targets, isEmpty);
+    resume.durationAvailable(const Duration(seconds: 60));
+    expect(resume.isPending, isFalse);
+    expect(targets, [const Duration(seconds: 60)]);
+    await tester.pump(const Duration(seconds: 2));
+    expect(timeouts, 0);
+
+    start();
+    resume.cancel();
+    expect(resume.isPending, isFalse);
+    resume.durationAvailable(const Duration(seconds: 100));
+    await tester.pump(const Duration(seconds: 10));
+    expect(targets, hasLength(1));
+    expect(timeouts, 0);
+
+    start();
+    await tester.pump(const Duration(seconds: 10));
+    resume.durationAvailable(const Duration(seconds: 100));
+    expect(targets, hasLength(1));
+    expect(timeouts, 1);
   });
 
   group('series grouping', () {

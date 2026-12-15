@@ -17,6 +17,7 @@ import '../../core/playback_engine.dart';
 import '../../core/providers.dart';
 import '../../core/util/back_key_latch.dart';
 import '../../core/util/controls_hide_timer.dart';
+import '../../core/util/deferred_resume.dart';
 import '../../core/util/playback_seek.dart';
 import '../../core/media3_subtitles.dart';
 import '../../core/util/subtitle_captions.dart';
@@ -46,6 +47,7 @@ class _State extends ConsumerState<PlayerPage> {
   late PlaybackEnginePreference _enginePreference;
   late PlaybackEngine _engine;
   media3.VideoPlayerController? _media3;
+  media3.VideoPlayerController? _resumeSeekController;
   List<media3.VideoAudioTrack> _media3AudioTracks = [];
   final _media3SubtitleBridge = Media3SubtitleBridge();
   List<Media3SubtitleTrack> _media3SubtitleTracks = const [];
@@ -66,6 +68,7 @@ class _State extends ConsumerState<PlayerPage> {
   bool controls = true, buffering = false, showNext = false;
   bool _completionHandled = false;
   final _backKeyLatch = BackKeyLatch();
+  final _deferredResume = DeferredResume();
   late final _hide = ControlsHideTimer(() {
     if (mounted) _dismissControls();
   });
@@ -210,14 +213,28 @@ class _State extends ConsumerState<PlayerPage> {
     );
     _media3 = controller;
     await controller.initialize();
+    if (!mounted || !identical(_media3, controller)) return;
     controller.addListener(_onMedia3Changed);
     if (Platform.isAndroid) await _attachMedia3Subtitles(controller);
+    if (!mounted || !identical(_media3, controller)) return;
     if (start != null && start > Duration.zero) {
       final target = clampSeekPosition(start, controller.value.duration);
       if (target == null) {
-        _notifyUnknownDuration();
+        _deferredResume.start(
+          position: start,
+          onSeek: (target) {
+            if (mounted && identical(_media3, controller)) {
+              unawaited(_resumeMedia3(controller, target));
+            }
+          },
+          onTimeout: () {
+            if (mounted && identical(_media3, controller)) {
+              _notifyUnknownDuration();
+            }
+          },
+        );
       } else {
-        await controller.seekTo(target);
+        await _resumeMedia3(controller, target);
       }
     }
     if (controller.isAudioTrackSupportAvailable()) {
@@ -234,6 +251,11 @@ class _State extends ConsumerState<PlayerPage> {
     final controller = _media3;
     if (controller == null || !mounted) return;
     final value = controller.value;
+    if (value.hasError) {
+      _deferredResume.cancel();
+    } else {
+      _deferredResume.durationAvailable(value.duration);
+    }
     if (value.hasError &&
         _enginePreference == PlaybackEnginePreference.auto &&
         shouldFallbackToLibmpv(value.errorDescription) &&
@@ -275,6 +297,7 @@ class _State extends ConsumerState<PlayerPage> {
   }
 
   Future<void> _disposeMedia3() async {
+    _deferredResume.cancel();
     final controller = _media3;
     _media3 = null;
     _media3AudioTracks = [];
@@ -374,6 +397,7 @@ class _State extends ConsumerState<PlayerPage> {
   }
 
   Future<void> _seek(Duration position) async {
+    _deferredResume.cancel();
     final target = clampSeekPosition(position, _duration);
     if (target == null) {
       _notifyUnknownDuration();
@@ -383,6 +407,20 @@ class _State extends ConsumerState<PlayerPage> {
       await _media3?.seekTo(target);
     } else {
       await ps.player.seek(target);
+    }
+  }
+
+  Future<void> _resumeMedia3(
+    media3.VideoPlayerController controller,
+    Duration target,
+  ) async {
+    _resumeSeekController = controller;
+    try {
+      await controller.seekTo(target);
+    } finally {
+      if (identical(_resumeSeekController, controller)) {
+        _resumeSeekController = null;
+      }
     }
   }
 
@@ -411,6 +449,10 @@ class _State extends ConsumerState<PlayerPage> {
   }
 
   void _saveProgress({bool force = false}) {
+    if (_deferredResume.isPending ||
+        (_media3 != null && identical(_resumeSeekController, _media3))) {
+      return;
+    }
     final key = entry.progressKey;
     final dur = _duration;
     if (key == null || dur <= Duration.zero) return;
@@ -1461,6 +1503,7 @@ class _State extends ConsumerState<PlayerPage> {
   void dispose() {
     _hide.cancel();
     _saveProgress(force: true);
+    _deferredResume.cancel();
     for (final s in _subs) {
       s.cancel();
     }
