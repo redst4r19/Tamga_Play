@@ -31,7 +31,7 @@ import 'package:iptv_player/features/browse/live_preview_layout.dart';
 import 'package:iptv_player/features/player/seek_action_button.dart';
 import 'package:iptv_player/features/player/subtitle_caption.dart';
 import 'package:iptv_player/features/servers/server_form_page.dart';
-import 'package:sqlite3/sqlite3.dart';
+import 'package:sqlite3/sqlite3.dart' show sqlite3;
 import 'package:video_player/video_player.dart' as media3;
 
 void main() {
