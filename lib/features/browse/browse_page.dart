@@ -389,7 +389,7 @@ class _State extends ConsumerState<BrowsePage> {
                     IconButton(
                       autofocus: true,
                       tooltip: 'Listeye dön',
-                      onPressed: () => setState(() => _previewFullscreen = false),
+                      onPressed: _leavePreviewFullscreen,
                       icon: const Icon(Icons.fullscreen_exit, color: Colors.white),
                     ),
                     Expanded(
