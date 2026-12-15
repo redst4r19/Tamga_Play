@@ -137,9 +137,9 @@ jobs:
             require_line "versionName='1.3.0'" diagnostics/badging.txt
             APK_NAME=Tamga-Play-V1.3.apk
           else
-            require_line "versionCode='19'" diagnostics/badging.txt
-            require_line "versionName='1.5.1'" diagnostics/badging.txt
-            APK_NAME=Tamga-Play-V1.5.1.apk
+            require_line "versionCode='20'" diagnostics/badging.txt
+            require_line "versionName='1.5.2'" diagnostics/badging.txt
+            APK_NAME=Tamga-Play-V1.5.2.apk
           fi
           grep -Eq 'LEANBACK_LAUNCHER|LAUNCHER' diagnostics/manifest.txt
           application_line=$(grep -F "application: label='Tamga Play' " diagnostics/badging.txt)
@@ -221,7 +221,7 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Tamga-Play-${{ github.ref_name == 'tamga-play-v1.3' && 'V1.3' || 'V1.5.1' }}-APK
+          name: Tamga-Play-${{ github.ref_name == 'tamga-play-v1.3' && 'V1.3' || 'V1.5.2' }}-APK
           path: release/Tamga-Play-V1.*.apk
           if-no-files-found: error
           retention-days: 30
