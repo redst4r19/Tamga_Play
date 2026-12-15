@@ -270,10 +270,10 @@ class SubStyle {
   const SubStyle({
     this.color = 0xFFFFFFFF,
     this.size = 32,
-    this.box = true,
+    this.box = false,
     this.backgroundOpacity = .72,
     this.outline = true,
-    this.position = 1,
+    this.position = 0,
   });
   final int color; // 0xAARRGGBB
   final double size;

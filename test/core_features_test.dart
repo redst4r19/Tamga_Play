@@ -485,6 +485,8 @@ not a cue
     final appDb = AppDb.openAt(':memory:');
     try {
       final settings = SettingsStore(appDb);
+      expect(settings.subStyle.box, isFalse);
+      expect(settings.subStyle.position, 0);
       settings.subStyle = const SubStyle(
         color: 0xFFFFFF00,
         size: 44,

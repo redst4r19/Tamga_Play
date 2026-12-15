@@ -11,6 +11,8 @@ V1.5.2 beta, önceki sürümlerin devamıdır; M3U/Xtream sağlayıcıları, SQL
 
 Android derlemesi, Media3 1.9.2 kullanan BSD lisanslı `video_player_android` 2.13.0'ın yerel çatallamasını sabitler. Köprü `video_player` ile aynı ExoPlayer örneğindeki gerçek yazı parçalarını ve altyazı olaylarını okur/seçer; ikinci oynatıcı veya sahte parça listesi oluşturmaz. Mevcut altyazı katmanı bu metin olaylarına kayıtlı yazı biçimini uygular. libmpv'nin altyazı yolu korunur.
 
+Kayıtlı altyazı görünümü yoksa arka plan kutusu kapalıdır ve altyazı alt konumda gösterilir. Önceden kaydedilmiş tercihler korunur.
+
 ## Derleme ve doğrulama
 
 GitHub Actions; Flutter analizini ve testleri çalıştırır, `Tamga-Play-V1.5.2.apk` ile `Tamga-Play-Beta.aab` üretir. Uygulama adı/sürümü, telefon ve TV launcher'ları, ikon/banner, INTERNET izni, APK imza bütünlüğü, arm64-v8a içeriği, APK ZIP hizalaması ve okuyucu varsa yerel ELF 16 KiB hizalaması ile checksum'lar denetlenir. Bu kontroller TCL 65C735 ve telefondaki fiziksel testi ikame etmez.

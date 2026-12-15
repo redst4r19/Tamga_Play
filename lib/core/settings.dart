@@ -60,11 +60,11 @@ class SettingsStore {
   SubStyle get subStyle => SubStyle(
         color: _int('sub_color', 0xFFFFFFFF),
         size: _int('sub_size', 32).toDouble(),
-        box: _bool('sub_box', true),
+        box: _bool('sub_box', false),
         backgroundOpacity:
             (int.tryParse(read('sub_background_opacity') ?? '') ?? 72).clamp(0, 100) / 100,
         outline: _bool('sub_outline', true),
-        position: _int('sub_position', 1).clamp(0, 2).toInt(),
+        position: _int('sub_position', 0).clamp(0, 2).toInt(),
       );
   set subStyle(SubStyle s) {
     write('sub_color', '${s.color}');
