@@ -162,28 +162,62 @@ class _State extends ConsumerState<ServerFormPage> {
 
   Future<void> _editOnTv(TextEditingController target, String label,
       {bool secret = false}) async {
-    final draft = TextEditingController(text: target.text);
     final value = await showDialog<String>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(label),
-        content: TextField(
-          controller: draft,
-          autofocus: true,
-          obscureText: secret,
-          textInputAction: TextInputAction.done,
-          onSubmitted: (text) => Navigator.pop(dialogContext, text),
-          decoration: InputDecoration(labelText: label),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Vazgeç')),
-          FilledButton(onPressed: () => Navigator.pop(dialogContext, draft.text),
-              child: const Text('Tamam')),
-        ],
+      builder: (_) => _TvTextEditorDialog(
+        initialText: target.text,
+        label: label,
+        secret: secret,
       ),
     );
     if (value != null && mounted) setState(() => target.text = value);
-    draft.dispose();
+  }
+
+  class _TvTextEditorDialog extends StatefulWidget {
+    const _TvTextEditorDialog({
+      required this.initialText,
+      required this.label,
+      required this.secret,
+    });
+
+    final String initialText;
+    final String label;
+    final bool secret;
+
+    @override
+    State<_TvTextEditorDialog> createState() => _TvTextEditorDialogState();
+  }
+
+  class _TvTextEditorDialogState extends State<_TvTextEditorDialog> {
+    late final _draft = TextEditingController(text: widget.initialText);
+
+    @override
+    void dispose() {
+      _draft.dispose();
+      super.dispose();
+    }
+
+    @override
+    Widget build(BuildContext context) {
+      return AlertDialog(
+        title: Text(widget.label),
+        content: TextField(
+          controller: _draft,
+          autofocus: true,
+          obscureText: widget.secret,
+          textInputAction: TextInputAction.done,
+          onSubmitted: (text) => Navigator.pop(context, text),
+          decoration: InputDecoration(labelText: widget.label),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Vazgeç')),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, _draft.text),
+            child: const Text('Tamam'),
+          ),
+        ],
+      );
+    }
   }
 
   Widget _entry(TextEditingController controller, String label,
