@@ -37,6 +37,7 @@ class _TamgaActionCardState extends State<TamgaActionCard> {
   Timer? _holdTimer;
   bool _focused = false;
   bool _longActivated = false;
+  LogicalKeyboardKey? _pressedKey;
 
   bool _isConfirm(LogicalKeyboardKey key) =>
       key == LogicalKeyboardKey.select ||
@@ -47,6 +48,8 @@ class _TamgaActionCardState extends State<TamgaActionCard> {
   KeyEventResult _onKeyEvent(FocusNode _, KeyEvent event) {
     if (!_isConfirm(event.logicalKey)) return KeyEventResult.ignored;
     if (event is KeyDownEvent) {
+      if (_pressedKey != null) return KeyEventResult.handled;
+      _pressedKey = event.logicalKey;
       _holdTimer?.cancel();
       _longActivated = false;
       _holdTimer = Timer(widget.holdDuration, () {
@@ -58,6 +61,8 @@ class _TamgaActionCardState extends State<TamgaActionCard> {
     }
     if (event is KeyRepeatEvent) return KeyEventResult.handled;
     if (event is KeyUpEvent) {
+      if (_pressedKey != event.logicalKey) return KeyEventResult.handled;
+      _pressedKey = null;
       _holdTimer?.cancel();
       if (!_longActivated) widget.onActivate();
       _longActivated = false;
@@ -83,18 +88,22 @@ class _TamgaActionCardState extends State<TamgaActionCard> {
       onKeyEvent: _onKeyEvent,
       onFocusChange: (focused) {
         _holdTimer?.cancel();
+        if (!focused) {
+          _pressedKey = null;
+          _longActivated = false;
+        }
         if (mounted) {
           setState(() => _focused = focused);
           if (focused) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (mounted) {
+              if (mounted && _focusNode.hasFocus) {
                 unawaited(
                   Scrollable.ensureVisible(
                     context,
                     alignment: .5,
                     duration: const Duration(milliseconds: 120),
                   ).then((_) {
-                    if (mounted) widget.onFocused?.call();
+                    if (mounted && _focusNode.hasFocus) widget.onFocused?.call();
                   }),
                 );
               }

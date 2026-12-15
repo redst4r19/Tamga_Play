@@ -589,6 +589,49 @@ not a cue
     expect(longActivated, 0);
   });
 
+  testWidgets('releasing confirm after focus moves does not activate another card',
+      (tester) async {
+    var firstActivations = 0;
+    var secondActivations = 0;
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: Column(children: [
+          TamgaActionCard(
+            autofocus: true,
+            onActivate: () => firstActivations++,
+            onLongActivate: () {},
+            child: const Text('First card'),
+          ),
+          TamgaActionCard(
+            onActivate: () => secondActivations++,
+            onLongActivate: () {},
+            child: const Text('Second card'),
+          ),
+        ]),
+      ),
+    ));
+    await tester.pump();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+    final secondFocus = tester
+        .widgetList<Focus>(find.ancestor(
+          of: find.text('Second card'),
+          matching: find.byType(Focus),
+        ))
+        .firstWhere((focus) => focus.focusNode?.debugLabel == 'tamga-media-card')
+        .focusNode!;
+    secondFocus.requestFocus();
+    await tester.pump();
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+    await tester.pump();
+    expect(firstActivations, 0);
+    expect(secondActivations, 0);
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+    await tester.pump();
+    expect(secondActivations, 1);
+  });
+
   test('favorites and history persist without replacing item records', () {
     final appDb = AppDb.openAt(':memory:');
     try {
