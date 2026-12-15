@@ -78,6 +78,7 @@ android {
             isReturnDefaultValues = true
             all {
                 it.outputs.upToDateWhen { false }
+                it.systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
                 it.testLogging {
                     events("passed", "skipped", "failed", "standardOut", "standardError")
                     showStandardStreams = true
