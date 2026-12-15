@@ -16,17 +16,23 @@ class LivePreviewLayout extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         if (constraints.maxWidth >= 480 && constraints.maxHeight >= 150) {
-          return Row(children: [
-            Expanded(flex: 6, child: channels),
-            const VerticalDivider(width: 1),
-            Expanded(flex: 4, child: preview),
-          ]);
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(flex: 6, child: channels),
+              const VerticalDivider(width: 1),
+              Expanded(flex: 4, child: preview),
+            ],
+          );
         }
-        return Column(children: [
-          Expanded(flex: 4, child: preview),
-          const Divider(height: 1),
-          Expanded(flex: 6, child: channels),
-        ]);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(flex: 4, child: preview),
+            const Divider(height: 1),
+            Expanded(flex: 6, child: channels),
+          ],
+        );
       },
     );
   }
