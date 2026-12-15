@@ -76,6 +76,7 @@ void main() {
         theme: theme,
         home: const Scaffold(body: PosterImage(null, icon: Icons.movie)),
       ));
+      await tester.pumpAndSettle();
       final icon = tester.widget<Icon>(find.byIcon(Icons.movie));
       final foreground = Color.alphaBlend(icon.color!, theme.scaffoldBackgroundColor);
       final foregroundLuminance = foreground.computeLuminance();
