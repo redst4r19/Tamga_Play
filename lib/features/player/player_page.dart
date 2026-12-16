@@ -378,8 +378,14 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
     media3.VideoPlayerController controller,
   ) async {
     try {
+      final requestEpoch = _openEpoch.value;
       final tracks = await _media3SubtitleBridge.tracks(controller.playerId);
-      if (!mounted || !identical(_media3, controller)) return;
+      if (!mounted ||
+          !ownsMedia3Response(
+              current: _media3,
+              requested: controller,
+              epoch: _openEpoch,
+              requestedEpoch: requestEpoch)) return;
       final sorted = [...tracks]..sort(compareMedia3SubtitleTracks);
       String? selectedId;
       for (final track in tracks) {
@@ -1162,6 +1168,16 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
       return;
     }
     final controller = _media3;
+    final requestEpoch = _openEpoch.value;
+    bool owns() =>
+        mounted &&
+        controller != null &&
+        ownsMedia3Response(
+          current: _media3,
+          requested: controller,
+          epoch: _openEpoch,
+          requestedEpoch: requestEpoch,
+        );
     if (controller == null) {
       if (value == 'off') {
         setState(() {
@@ -1179,7 +1195,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
     if (value == 'off') {
       try {
         await _media3SubtitleBridge.disableTracks(controller.playerId);
-        if (mounted) {
+        if (owns()) {
           setState(() {
             _media3SubtitleCues = const [];
             _media3SubtitleName = null;
@@ -1214,7 +1230,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
       if (selectedTrack == null) return;
       try {
         await _media3SubtitleBridge.selectTrack(controller.playerId, selectedTrack);
-        if (mounted) {
+        if (owns()) {
           setState(() {
             _selectedMedia3SubtitleTrackId = selectedTrack.id;
             _media3SubtitleTracks = [
@@ -1234,7 +1250,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
     if (value != 'file') return;
     final picked = await FilePicker.platform.pickFiles(type: FileType.any);
     final path = picked?.files.single.path;
-    if (path == null) return;
+    if (path == null || !owns()) return;
     final lowerPath = path.toLowerCase();
     if (!lowerPath.endsWith('.srt') && !lowerPath.endsWith('.vtt')) {
       if (mounted) {
@@ -1254,6 +1270,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
       return;
     }
     final contents = await subtitleFile.readAsString();
+    if (!owns()) return;
     final cues = parseSubtitleCues(contents);
     if (cues.isEmpty) {
       if (mounted) {
@@ -1263,9 +1280,10 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
       }
       return;
     }
-    if (mounted) {
+    if (owns()) {
       try {
         await _media3SubtitleBridge.disableTracks(controller.playerId);
+        if (!owns()) return;
         setState(() {
           _selectedMedia3SubtitleTrackId = null;
           _media3NativeSubtitleCues = const [];

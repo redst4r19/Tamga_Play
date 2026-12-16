@@ -1900,4 +1900,23 @@ class _SeekTestVideoPlayerPlatform extends video_platform.VideoPlayerPlatform {
 
   @override
   Future<void> dispose(int playerId) async {}
+
+  test('delayed Media3 subtitle responses are rejected after media change', () {
+    final epoch = PlaybackEpoch();
+    final a = Object(), b = Object();
+    final e = epoch.value;
+    expect(
+        ownsMedia3Response(
+            current: a, requested: a, epoch: epoch, requestedEpoch: e),
+        isTrue);
+    expect(
+        ownsMedia3Response(
+            current: b, requested: a, epoch: epoch, requestedEpoch: e),
+        isFalse);
+    epoch.bump();
+    expect(
+        ownsMedia3Response(
+            current: a, requested: a, epoch: epoch, requestedEpoch: e),
+        isFalse);
+  });
 }

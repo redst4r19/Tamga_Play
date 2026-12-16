@@ -59,6 +59,16 @@ class PlaybackEpoch {
   bool isCurrent(int epoch) => epoch == _value;
 }
 
+/// True when a delayed native response still belongs to the media that
+/// requested it: same controller instance and no newer open since.
+bool ownsMedia3Response({
+  required Object? current,
+  required Object requested,
+  required PlaybackEpoch epoch,
+  required int requestedEpoch,
+}) =>
+    identical(current, requested) && epoch.isCurrent(requestedEpoch);
+
 /// Remote-control timeline adjustment: left/right move a target only, OK
 /// applies it as one seek, Back cancels without seeking.
 class TimelineScrub {
