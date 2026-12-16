@@ -2,7 +2,15 @@ import 'package:flutter/material.dart';
 
 import '../../core/media3_subtitles.dart';
 
-/// Pops a command string: `track:<id>`, `disableNative`, `refreshTracks`,
+/// True when neither a native track nor an external file is displayed.
+bool subtitlesAreOff({
+  required String? selectedTrackId,
+  required bool hasExternal,
+  required bool subtitlesEnabled,
+}) =>
+    !subtitlesEnabled || (selectedTrackId == null && !hasExternal);
+
+/// Pops a command string: `track:<id>`, `off`, `refreshTracks`,
 /// `file`, `toggle`, `clear` or `style`.
 class SubtitleStudioDialog extends StatelessWidget {
   const SubtitleStudioDialog({
@@ -24,6 +32,11 @@ class SubtitleStudioDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final off = subtitlesAreOff(
+      selectedTrackId: selectedTrackId,
+      hasExternal: hasExternal,
+      subtitlesEnabled: subtitlesEnabled,
+    );
     return SimpleDialog(
       title: const Text('Altyazı Stüdyosu'),
       children: [
@@ -36,21 +49,26 @@ class SubtitleStudioDialog extends StatelessWidget {
                       'Görüntü tabanlı (bitmap) parçalar bu oynatıcıda listelenmez.',
             ),
           ),
+        ListTile(
+          key: const ValueKey('subtitle-off'),
+          autofocus: off,
+          leading: Icon(off
+              ? Icons.radio_button_checked
+              : Icons.radio_button_unchecked),
+          title: const Text('Altyazı kapalı'),
+          subtitle: const Text('Gömülü ve harici altyazıyı kapatır'),
+          onTap: () => Navigator.pop(context, 'off'),
+        ),
         for (final track in tracks)
           ListTile(
-            autofocus: track.id == selectedTrackId,
-            leading: Icon(selectedTrackId == track.id
+            autofocus: !off && track.id == selectedTrackId,
+            leading: Icon(!off && selectedTrackId == track.id
                 ? Icons.radio_button_checked
                 : Icons.radio_button_unchecked),
             title: Text(displayNames[track.id] ?? track.displayName),
             subtitle: Text(track.mimeType),
             onTap: () => Navigator.pop(context, 'track:${track.id}'),
           ),
-        ListTile(
-          leading: const Icon(Icons.subtitles_off_outlined),
-          title: const Text('Gömülü/HLS altyazıyı kapat'),
-          onTap: () => Navigator.pop(context, 'disableNative'),
-        ),
         ListTile(
           leading: const Icon(Icons.refresh),
           title: const Text('Altyazı parçalarını yenile'),

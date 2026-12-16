@@ -1162,16 +1162,28 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
       return;
     }
     final controller = _media3;
-    if (controller == null) return;
+    if (controller == null) {
+      if (value == 'off') {
+        setState(() {
+          _media3SubtitleCues = const [];
+          _media3SubtitleName = null;
+          _media3SubtitlesEnabled = true;
+        });
+      }
+      return;
+    }
     if (value == 'refreshTracks') {
       await _refreshMedia3SubtitleTracks(controller);
       return;
     }
-    if (value == 'disableNative') {
+    if (value == 'off') {
       try {
         await _media3SubtitleBridge.disableTracks(controller.playerId);
         if (mounted) {
           setState(() {
+            _media3SubtitleCues = const [];
+            _media3SubtitleName = null;
+            _media3SubtitlesEnabled = true;
             _selectedMedia3SubtitleTrackId = null;
             _media3NativeSubtitleCues = const [];
             _media3SubtitleTracks = [
@@ -1181,7 +1193,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
           });
         }
       } on PlatformException {
-        _showMedia3SubtitleError('Gömülü altyazı kapatılamadı.');
+        _showMedia3SubtitleError('Altyazı kapatılamadı.');
       }
       return;
     }

@@ -1247,9 +1247,27 @@ not a cue
     await tester.pumpAndSettle();
 
     await open(tester);
-    await tester.tap(find.text('Gömülü/HLS altyazıyı kapat'));
+    expect(find.text('Gömülü/HLS altyazıyı kapat'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('subtitle-off')));
     await tester.pumpAndSettle();
     expect(find.byType(SubtitleStudioDialog), findsNothing);
+
+    expect(
+        subtitlesAreOff(
+            selectedTrackId: '1:0', hasExternal: false, subtitlesEnabled: true),
+        isFalse);
+    expect(
+        subtitlesAreOff(
+            selectedTrackId: null, hasExternal: false, subtitlesEnabled: true),
+        isTrue);
+    expect(
+        subtitlesAreOff(
+            selectedTrackId: null, hasExternal: true, subtitlesEnabled: true),
+        isFalse);
+    expect(
+        subtitlesAreOff(
+            selectedTrackId: null, hasExternal: true, subtitlesEnabled: false),
+        isTrue);
 
     await open(tester, external: true);
     expect(find.text('Harici altyazıyı kaldır'), findsOneWidget);
