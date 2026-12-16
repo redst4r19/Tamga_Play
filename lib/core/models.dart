@@ -282,13 +282,15 @@ class SubStyle {
     this.box = false,
     this.backgroundOpacity = .72,
     this.outline = true,
+    this.shadow = true,
     this.position = 0,
   });
   final int color; // 0xAARRGGBB
   final double size;
   final bool box; // yarı saydam arka plan kutusu
   final double backgroundOpacity;
-  final bool outline;
+  final bool outline; // metin kenarlığı
+  final bool shadow; // metin gölgesi
   final int position; // 0 = düşük, 1 = orta, 2 = yüksek
   SubStyle copyWith({
     int? color,
@@ -296,6 +298,7 @@ class SubStyle {
     bool? box,
     double? backgroundOpacity,
     bool? outline,
+    bool? shadow,
     int? position,
   }) =>
       SubStyle(
@@ -304,6 +307,7 @@ class SubStyle {
         box: box ?? this.box,
         backgroundOpacity: backgroundOpacity ?? this.backgroundOpacity,
         outline: outline ?? this.outline,
+        shadow: shadow ?? this.shadow,
         position: position ?? this.position,
       );
 }

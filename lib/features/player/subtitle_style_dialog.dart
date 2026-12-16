@@ -100,9 +100,15 @@ class _SubtitleStyleDialogState extends State<SubtitleStyleDialog> {
           ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text('Metin kenarlığı ve gölge'),
+            title: const Text('Metin kenarlığı'),
             value: style.outline,
             onChanged: (value) => update(style.copyWith(outline: value)),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Metin gölgesi'),
+            value: style.shadow,
+            onChanged: (value) => update(style.copyWith(shadow: value)),
           ),
           SegmentedButton<int>(
             segments: const [

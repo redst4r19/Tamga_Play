@@ -988,9 +988,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
         backgroundColor: sub.box
             ? Colors.black.withValues(alpha: sub.backgroundOpacity)
             : null,
-        shadows: sub.outline
-            ? const [Shadow(blurRadius: 3, color: Colors.black)]
-            : null,
+        shadows: subtitleShadows(sub),
       ),
       textAlign: TextAlign.center,
       padding: EdgeInsets.fromLTRB(16, 0, 16, (48 + sub.position * 44).toDouble()),

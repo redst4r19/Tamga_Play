@@ -191,6 +191,59 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('subtitle border and shadow toggle independently, persist, Back exits',
+      (tester) async {
+    final db = AppDb.openAt(':memory:');
+    final settings = SettingsStore(db);
+    addTearDown(db.dispose);
+    // Legacy store: only sub_outline=0 exists, so shadow follows it.
+    settings.write('sub_outline', '0');
+    expect(settings.subStyle.shadow, isFalse);
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: Builder(builder: (context) => TextButton(
+          onPressed: () => showDialog<void>(
+            context: context,
+            builder: (_) => SubtitleStyleDialog(
+              initialStyle: settings.subStyle,
+              onChanged: (style) => settings.subStyle = style,
+            ),
+          ),
+          child: const Text('Open'),
+        )),
+      ),
+    ));
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    SubStyle preview() =>
+        tester.widget<SubtitleCaption>(find.byType(SubtitleCaption)).style;
+    expect(subtitleShadows(preview()), isNull);
+
+    await tester.ensureVisible(find.text('Metin gölgesi'));
+    await tester.tap(find.text('Metin gölgesi'));
+    await tester.pumpAndSettle();
+    expect(preview().shadow, isTrue);
+    expect(preview().outline, isFalse);
+    expect(subtitleShadows(preview()), hasLength(1));
+    expect(settings.subStyle.shadow, isTrue);
+    expect(settings.subStyle.outline, isFalse);
+
+    await tester.ensureVisible(find.text('Metin kenarlığı'));
+    await tester.tap(find.text('Metin kenarlığı'));
+    await tester.pumpAndSettle();
+    expect(preview().outline, isTrue);
+    expect(subtitleShadows(preview()), hasLength(5));
+    await tester.tap(find.text('Metin gölgesi'));
+    await tester.pumpAndSettle();
+    expect(settings.subStyle.shadow, isFalse);
+    expect(settings.subStyle.outline, isTrue);
+    expect(subtitleShadows(preview()), hasLength(4));
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byType(SubtitleStyleDialog), findsNothing);
+  });
+
   testWidgets('Media3 seek buttons follow duration changes', (tester) async {
     final player = ValueNotifier(
       const media3.VideoPlayerValue(duration: Duration.zero),

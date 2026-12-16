@@ -2,6 +2,23 @@ import 'package:flutter/material.dart';
 
 import '../../core/models.dart';
 
+/// Border = hard black offsets on all sides; shadow = soft drop shadow.
+List<Shadow>? subtitleShadows(SubStyle style) {
+  final list = <Shadow>[
+    if (style.outline)
+      for (final o in const [
+        Offset(-1.5, -1.5),
+        Offset(1.5, -1.5),
+        Offset(-1.5, 1.5),
+        Offset(1.5, 1.5),
+      ])
+        Shadow(color: Colors.black, offset: o),
+    if (style.shadow)
+      const Shadow(color: Colors.black87, blurRadius: 4, offset: Offset(2, 2)),
+  ];
+  return list.isEmpty ? null : list;
+}
+
 class SubtitleCaption extends StatelessWidget {
   const SubtitleCaption({super.key, required this.text, required this.style});
 
@@ -15,12 +32,7 @@ class SubtitleCaption extends StatelessWidget {
       1 => 72.0,
       _ => 124.0,
     };
-    final shadows = style.outline
-        ? const [
-            Shadow(color: Colors.black, blurRadius: 4, offset: Offset(1, 1)),
-            Shadow(color: Colors.black, blurRadius: 4, offset: Offset(-1, -1)),
-          ]
-        : null;
+    final shadows = subtitleShadows(style);
     return Align(
       alignment: Alignment.bottomCenter,
       child: Padding(

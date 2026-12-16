@@ -64,6 +64,8 @@ class SettingsStore {
         backgroundOpacity:
             (int.tryParse(read('sub_background_opacity') ?? '') ?? 72).clamp(0, 100) / 100,
         outline: _bool('sub_outline', true),
+        // Eski kayıtlarda ayrı gölge anahtarı yok: önceki tek anahtarı izler.
+        shadow: _bool('sub_shadow', _bool('sub_outline', true)),
         position: _int('sub_position', 0).clamp(0, 2).toInt(),
       );
   set subStyle(SubStyle s) {
@@ -72,6 +74,7 @@ class SettingsStore {
     write('sub_box', s.box ? '1' : '0');
     write('sub_background_opacity', '${(s.backgroundOpacity.clamp(0, 1) * 100).round()}');
     write('sub_outline', s.outline ? '1' : '0');
+    write('sub_shadow', s.shadow ? '1' : '0');
     write('sub_position', '${s.position.clamp(0, 2)}');
   }
 }
