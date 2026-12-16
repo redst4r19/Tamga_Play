@@ -10,6 +10,7 @@ class SeekActionButton extends StatelessWidget {
     required this.duration,
     required this.onPressed,
     this.controller,
+    this.canSeek,
   });
 
   final IconData icon;
@@ -17,13 +18,16 @@ class SeekActionButton extends StatelessWidget {
   final Duration duration;
   final VoidCallback onPressed;
   final ValueListenable<VideoPlayerValue>? controller;
+  final bool? canSeek;
 
   @override
   Widget build(BuildContext context) {
     Widget button(Duration currentDuration) => IconButton(
           tooltip: tooltip,
           icon: Icon(icon),
-          onPressed: currentDuration > Duration.zero ? onPressed : null,
+          onPressed: (canSeek ?? currentDuration > Duration.zero)
+              ? onPressed
+              : null,
         );
     final player = controller;
     if (player == null) return button(duration);

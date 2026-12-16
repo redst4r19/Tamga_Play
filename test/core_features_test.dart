@@ -227,6 +227,37 @@ void main() {
     expect(tester.widget<IconButton>(button('Forward')).onPressed, isNull);
   });
 
+  testWidgets('Media3 seek buttons require a confirmed seekable duration',
+      (tester) async {
+    final player = ValueNotifier(
+      const media3.VideoPlayerValue(duration: Duration(minutes: 2)),
+    );
+    addTearDown(player.dispose);
+    var seekCount = 0;
+
+    Widget buildButton({required bool canSeek}) => MaterialApp(
+          home: Scaffold(
+            body: SeekActionButton(
+              icon: Icons.forward_10,
+              tooltip: 'Forward',
+              duration: const Duration(minutes: 2),
+              controller: player,
+              canSeek: canSeek,
+              onPressed: () => seekCount++,
+            ),
+          ),
+        );
+
+    await tester.pumpWidget(buildButton(canSeek: false));
+    final button = find.byWidgetPredicate(
+        (widget) => widget is IconButton && widget.tooltip == 'Forward');
+    expect(tester.widget<IconButton>(button).onPressed, isNull);
+
+    await tester.pumpWidget(buildButton(canSeek: true));
+    await tester.tap(button);
+    expect(seekCount, 1);
+  });
+
   testWidgets('subtitle outline does not draw a box when background is off',
       (tester) async {
     await tester.pumpWidget(
@@ -529,6 +560,30 @@ void main() {
     expect(
       clampSeekPosition(const Duration(seconds: -10), const Duration(seconds: -1)),
       isNull,
+    );
+  });
+
+  test('unknown seekability is probed even without a pending resume', () {
+    expect(
+      needsSeekableDurationProbe(
+        seekableDuration: null,
+        resumePending: false,
+      ),
+      isTrue,
+    );
+    expect(
+      needsSeekableDurationProbe(
+        seekableDuration: const Duration(minutes: 2),
+        resumePending: false,
+      ),
+      isFalse,
+    );
+    expect(
+      needsSeekableDurationProbe(
+        seekableDuration: const Duration(minutes: 2),
+        resumePending: true,
+      ),
+      isTrue,
     );
   });
 

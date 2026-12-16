@@ -12,3 +12,9 @@ Duration? nextSeekTarget({
   required Duration duration,
 }) =>
     clampSeekPosition((pending ?? current) + delta, duration);
+
+bool needsSeekableDurationProbe({
+  required Duration? seekableDuration,
+  required bool resumePending,
+}) =>
+    seekableDuration == null || resumePending;
