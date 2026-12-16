@@ -14,6 +14,7 @@ class Media3VideoDiagnostics {
     this.unappliedRotation,
     this.decoderName,
     this.surfaceHandlesCropAndRotation,
+    this.measuredBytesPerSecond,
   });
 
   final String? sampleMimeType;
@@ -29,6 +30,9 @@ class Media3VideoDiagnostics {
   final int? unappliedRotation;
   final String? decoderName;
   final bool? surfaceHandlesCropAndRotation;
+
+  /// Real media bytes/s loaded by this player; null when not yet measurable.
+  final double? measuredBytesPerSecond;
 
   static String? _text(Object? v) {
     if (v is! String) return null;
@@ -59,6 +63,7 @@ class Media3VideoDiagnostics {
             m['surfaceHandlesCropAndRotation'] is bool
                 ? m['surfaceHandlesCropAndRotation'] as bool
                 : null,
+        measuredBytesPerSecond: _double(m['measuredBytesPerSecond']),
       );
 
   /// Human-readable lines; unavailable values are shown as "Bilinmiyor".
@@ -73,7 +78,41 @@ class Media3VideoDiagnostics {
       'Döndürme: biçim ${v(formatRotation)}° • uygulanmamış ${v(unappliedRotation)}°',
       'Kare hızı: ${v(frameRate?.toStringAsFixed(2))}',
       'Yüzey üreticisi kırpma/döndürme: ${surfaceHandlesCropAndRotation == null ? 'Bilinmiyor' : (surfaceHandlesCropAndRotation! ? 'Yüzey üreticisi işliyor' : 'Yüzey üreticisi işlemiyor')}',
+      'Ölçülen akış hızı: ${formatStreamRate(measuredBytesPerSecond)}',
       'Çözücü çıkışı/kırpma: Bilinmiyor (köprü sunmuyor)',
     ];
   }
+}
+
+/// Formats a measured stream rate; null means it was not measured.
+String formatStreamRate(double? bytesPerSecond) {
+  if (bytesPerSecond == null || !bytesPerSecond.isFinite || bytesPerSecond <= 0) {
+    return 'Bilinmiyor';
+  }
+  final mbps = bytesPerSecond * 8 / 1000000;
+  final text = mbps >= 10 ? mbps.toStringAsFixed(0) : mbps.toStringAsFixed(1);
+  return '${text.replaceAll('.', ',')} Mb/sn';
+}
+
+/// Short codec name from a sample MIME type, or null when unknown.
+String? shortCodecName(String? mime) {
+  if (mime == null) return null;
+  final m = mime.toLowerCase();
+  if (m.contains('avc')) return 'H.264';
+  if (m.contains('hevc')) return 'H.265';
+  if (m.contains('av01')) return 'AV1';
+  if (m.contains('vp9')) return 'VP9';
+  if (m.contains('vp8')) return 'VP8';
+  if (m.contains('mpeg2')) return 'MPEG-2';
+  return null;
+}
+
+/// One-line format summary such as "1920×1080 • H.264 • 25 fps"; unknown parts become "Bilinmiyor".
+String formatSummary({int? width, int? height, String? codec, double? fps}) {
+  final size = width == null || height == null || width <= 0 || height <= 0
+      ? 'Bilinmiyor'
+      : '$width×$height';
+  final parts = [size, codec ?? 'Bilinmiyor'];
+  if (fps != null) parts.add('${fps.round()} fps');
+  return parts.join(' • ');
 }

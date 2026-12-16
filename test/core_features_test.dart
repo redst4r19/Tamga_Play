@@ -353,6 +353,22 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  test('playback info formatting never invents values', () {
+    expect(formatStreamRate(null), 'Bilinmiyor');
+    expect(formatStreamRate(0), 'Bilinmiyor');
+    expect(formatStreamRate(625000), '5,0 Mb/sn');
+    expect(formatStreamRate(2500000), '20 Mb/sn');
+    expect(formatSummary(), 'Bilinmiyor • Bilinmiyor');
+    expect(
+      formatSummary(width: 1920, height: 1080, codec: shortCodecName('video/avc'), fps: 25),
+      '1920×1080 • H.264 • 25 fps',
+    );
+    expect(shortCodecName('video/x-unknown'), isNull);
+    final d = Media3VideoDiagnostics.fromMap({'measuredBytesPerSecond': 125000});
+    expect(formatStreamRate(d.measuredBytesPerSecond), '1,0 Mb/sn');
+    expect(Media3VideoDiagnostics.fromMap({}).measuredBytesPerSecond, isNull);
+  });
+
   testWidgets('PlayerPage: failed seek reverts pending target and Back unwinds',
       (tester) async {
     final db = AppDb.openAt(':memory:');
@@ -400,6 +416,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
     }
     expect(find.byType(PlayerPage), findsOneWidget);
+    expect(find.byKey(const Key('playback-info-line')), findsOneWidget);
+    expect(find.textContaining('Akış hızı: Bilinmiyor'), findsOneWidget);
 
     // First Back hides the controls and keeps the player open.
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);

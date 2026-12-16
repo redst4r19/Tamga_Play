@@ -61,8 +61,21 @@ constructor(
       }
 
   @Volatile private var videoDecoderName: String? = null
+  private val throughputMeter = ThroughputMeter(android.os.SystemClock.elapsedRealtime())
   private val decoderListener =
       object : AnalyticsListener {
+        @OptIn(UnstableApi::class)
+        override fun onLoadCompleted(
+            eventTime: AnalyticsListener.EventTime,
+            loadEventInfo: androidx.media3.exoplayer.source.LoadEventInfo,
+            mediaLoadData: androidx.media3.exoplayer.source.MediaLoadData
+        ) {
+          if (mediaLoadData.dataType == C.DATA_TYPE_MEDIA) {
+            throughputMeter.record(
+                android.os.SystemClock.elapsedRealtime(), loadEventInfo.bytesLoaded)
+          }
+        }
+
         @OptIn(UnstableApi::class)
         override fun onVideoDecoderInitialized(
             eventTime: AnalyticsListener.EventTime,
@@ -147,6 +160,8 @@ constructor(
         "videoPixelRatio" to size.pixelWidthHeightRatio.toDouble(),
         "unappliedRotation" to size.unappliedRotationDegrees,
         "decoderName" to videoDecoderName,
+        "measuredBytesPerSecond" to
+            throughputMeter.bytesPerSecond(android.os.SystemClock.elapsedRealtime()),
         "surfaceHandlesCropAndRotation" to surfaceProducer?.handlesCropAndRotation())
   }
 

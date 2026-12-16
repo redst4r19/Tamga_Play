@@ -100,6 +100,8 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
   final _seekabilityProbes =
       SeekableDurationProbeRegistry<media3.VideoPlayerController>();
   Timer? _seekableDurationTimer;
+  Timer? _infoTimer;
+  Media3VideoDiagnostics? _liveInfo;
   DateTime? _lastSeekabilityProbeAt;
   late final _hide = ControlsHideTimer(() {
     if (mounted) _dismissControls();
@@ -191,6 +193,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
         );
     if (!mounted) return;
     setState(() => _engineChosen = true);
+    _infoTimer = Timer.periodic(const Duration(seconds: 2), (_) => _refreshInfo());
     if (_usingMedia3) {
       try {
         await _openMedia3(entry, widget.start);
@@ -778,6 +781,38 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
       content: Text('Konuma gidilemedi. Lütfen tekrar deneyin.'),
     ));
   }
+
+  Future<void> _refreshInfo() async {
+    final controller = _media3;
+    if (!mounted || !controls || !_usingMedia3 || controller == null) return;
+    try {
+      final info = await _media3PlaybackBridge.videoDiagnostics(controller.playerId);
+      if (mounted && identical(_media3, controller)) setState(() => _liveInfo = info);
+    } catch (_) {
+      // Unavailable: the bar keeps showing "Bilinmiyor".
+    }
+  }
+
+  String get _formatLine {
+    final info = _liveInfo;
+    if (_usingMedia3) {
+      final size = _media3?.value.size;
+      final fallback = size == null || size.isEmpty ? null : size;
+      return formatSummary(
+        width: info?.videoWidth ?? info?.formatWidth ?? fallback?.width.round(),
+        height: info?.videoHeight ?? info?.formatHeight ?? fallback?.height.round(),
+        codec: shortCodecName(info?.sampleMimeType),
+        fps: info?.frameRate,
+      );
+    }
+    return formatSummary(
+      width: ps.player.state.width,
+      height: ps.player.state.height,
+    );
+  }
+
+  String get _infoLine =>
+      '$_formatLine • Akış hızı: ${formatStreamRate(_usingMedia3 ? _liveInfo?.measuredBytesPerSecond : null)}';
 
   void _setWakelock(bool on) {
     unawaited((on ? WakelockPlus.enable() : WakelockPlus.disable())
@@ -1705,10 +1740,13 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
                   child: Row(children: [
                     Expanded(
                       child: Text(
-                        '$title • ${_usingMedia3 ? 'Media3' : 'libmpv'}',
+                        title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(color: Colors.white, fontSize: 14),
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600),
                       ),
                     ),
                     IconButton(
@@ -1718,6 +1756,16 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
                       onPressed: _showDiagnostics,
                     ),
                   ]),
+                ),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    _infoLine,
+                    key: const Key('playback-info-line'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white70, fontSize: 12),
+                  ),
                 ),
                 if (!entry.live && _scrub.isActive)
                   const Text(
@@ -1816,6 +1864,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
     _stopSeekableDurationPolling();
     _clearPendingSeek();
     _saveProgress(force: true);
+    _infoTimer?.cancel();
     _cancelDeferredResume();
     for (final s in _subs) {
       s.cancel();
