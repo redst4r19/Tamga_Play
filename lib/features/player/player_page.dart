@@ -1722,7 +1722,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
       child: SafeArea(
         top: false,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxHeight: 176),
+          constraints: const BoxConstraints(maxHeight: 200),
           child: Theme(
             data: Theme.of(context).copyWith(
               iconButtonTheme: IconButtonThemeData(
@@ -1745,8 +1745,8 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                             color: Colors.white,
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600),
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700),
                       ),
                     ),
                     IconButton(
@@ -1759,12 +1759,27 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
                 ),
                 Align(
                   alignment: Alignment.centerLeft,
-                  child: Text(
-                    _infoLine,
-                    key: const Key('playback-info-line'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white70, fontSize: 12),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                          color: Theme.of(context).colorScheme.primary.withValues(alpha: .7)),
+                    ),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(Icons.speed,
+                          size: 14, color: Theme.of(context).colorScheme.primary),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          _infoLine,
+                          key: const Key('playback-info-line'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.white, fontSize: 12),
+                        ),
+                      ),
+                    ]),
                   ),
                 ),
                 if (!entry.live && _scrub.isActive)
@@ -1772,7 +1787,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
                     'Hedef ayarlanıyor: ◀ ▶ değiştir • OK uygula • Geri iptal',
                     style: TextStyle(color: Colors.amberAccent, fontSize: 12),
                   ),
-                if (!entry.live) SizedBox(height: 34, child: _seekBar()),
+                if (!entry.live) SizedBox(height: 40, child: _seekBar()),
                 if (entry.live) const SizedBox(height: 8),
                 SizedBox(height: 46, child: actionRow()),
               ]),

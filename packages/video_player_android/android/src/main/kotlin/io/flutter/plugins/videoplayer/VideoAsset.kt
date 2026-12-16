@@ -17,6 +17,9 @@ protected constructor(@JvmField protected val assetUrl: String?) {
    */
   abstract val mediaItem: MediaItem
 
+  /** Real bytes received by this asset's network data sources. */
+  val throughputMeter = ThroughputMeter(android.os.SystemClock.elapsedRealtime())
+
   /**
    * Returns the configured media source factory, if needed for this asset type.
    *

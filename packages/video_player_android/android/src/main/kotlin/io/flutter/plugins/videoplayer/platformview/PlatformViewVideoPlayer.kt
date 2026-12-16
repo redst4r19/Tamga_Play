@@ -79,7 +79,7 @@ constructor(
             .setTrackSelector(trackSelector)
             .setMediaSourceFactory(asset.getMediaSourceFactory(context))
         builder.build()
-      }
+      }.also { it.throughputMeter = asset.throughputMeter }
     }
   }
 }

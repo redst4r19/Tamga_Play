@@ -12,6 +12,8 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 
@@ -56,9 +58,38 @@ internal class HttpVideoAsset(
       initialFactory: DefaultHttpDataSource.Factory
   ): MediaSource.Factory {
     unstableUpdateDataSourceFactory(initialFactory, httpHeaders, userAgent)
-    val dataSourceFactory: DataSource.Factory = DefaultDataSource.Factory(context, initialFactory)
+    val dataSourceFactory: DataSource.Factory =
+        DefaultDataSource.Factory(context, initialFactory).setTransferListener(transferListener())
     return DefaultMediaSourceFactory(context).setDataSourceFactory(dataSourceFactory)
   }
+
+  // Counts bytes as they arrive on this player's own connection, so long single loads are measured
+  // continuously rather than when they finish.
+  @OptIn(UnstableApi::class)
+  private fun transferListener() =
+      object : TransferListener {
+        override fun onTransferInitializing(
+            source: DataSource,
+            dataSpec: DataSpec,
+            isNetwork: Boolean
+        ) {}
+
+        override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {}
+
+        override fun onBytesTransferred(
+            source: DataSource,
+            dataSpec: DataSpec,
+            isNetwork: Boolean,
+            bytesTransferred: Int
+        ) {
+          if (isNetwork) {
+            throughputMeter.record(
+                android.os.SystemClock.elapsedRealtime(), bytesTransferred.toLong())
+          }
+        }
+
+        override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {}
+      }
 
   private companion object {
     // TODO: Migrate to stable API, see https://github.com/flutter/flutter/issues/147039.
