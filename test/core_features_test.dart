@@ -459,6 +459,12 @@ void main() {
         ..duration = const Duration(seconds: 90);
       video_platform.VideoPlayerPlatform.instance = platform;
       addTearDown(() => video_platform.VideoPlayerPlatform.instance = previousPlatform);
+      final onError = FlutterError.onError;
+      FlutterError.onError = (details) {
+        debugPrint(FlutterError.dumpErrorToString(details, minLength: 4000));
+        onError?.call(details);
+      };
+      addTearDown(() => FlutterError.onError = onError);
       var diagnosticsWork = true;
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -505,9 +511,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
       expect(find.textContaining('H.264'), findsNothing);
       expect(find.textContaining('Akış hızı: Bilinmiyor'), findsOneWidget);
-      final overflow = tester.takeException();
-      if (overflow is FlutterError) debugPrint(overflow.toStringDeep());
-      expect(overflow, isNull);
+      expect(tester.takeException(), isNull);
     });
   }
 
