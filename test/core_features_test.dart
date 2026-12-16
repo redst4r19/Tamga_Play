@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -36,6 +37,8 @@ import 'package:iptv_player/features/player/subtitle_style_dialog.dart';
 import 'package:iptv_player/features/servers/server_form_page.dart';
 import 'package:sqlite3/sqlite3.dart' show sqlite3;
 import 'package:video_player/video_player.dart' as media3;
+import 'package:video_player_platform_interface/video_player_platform_interface.dart'
+    as video_platform;
 
 void main() {
   test('explicit browse destinations take priority over remembered categories', () {
@@ -411,6 +414,119 @@ void main() {
     expect(calls.last.arguments, {'playerId': 42});
     result = -1;
     await expectLater(bridge.seekableDuration(42), throwsFormatException);
+  });
+
+  test(
+    'late Media3 duration and simultaneous repeats seek the actual player target',
+    () async {
+      final previousPlatform = video_platform.VideoPlayerPlatform.instance;
+      final platform = _SeekTestVideoPlayerPlatform();
+      video_platform.VideoPlayerPlatform.instance = platform;
+      final controller = media3.VideoPlayerController.networkUrl(
+        Uri.parse('https://example.test/video.m3u8'),
+      );
+      addTearDown(() async {
+        await controller.dispose();
+        video_platform.VideoPlayerPlatform.instance = previousPlatform;
+      });
+      await controller.initialize();
+      expect(controller.value.duration, Duration.zero);
+
+      const channel = MethodChannel('com.tamga.play/media3_playback');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final delayedProbe = Completer<Object?>();
+      var probeCalls = 0;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'getSeekableDuration');
+        probeCalls++;
+        if (probeCalls == 1) return delayedProbe.future;
+        return 90000;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+      final bridge = Media3PlaybackBridge();
+      final probes =
+          SeekableDurationProbeRegistry<media3.VideoPlayerController>();
+      final queue = SerialSeekQueue();
+      final deferredResume = DeferredResume();
+      DateTime? lastProbe;
+      var resumedFromSavedPosition = false;
+      deferredResume.start(
+        position: const Duration(seconds: 45),
+        onSeek: (_) => resumedFromSavedPosition = true,
+        onTimeout: () {},
+      );
+      Duration? pending;
+      Future<void> repeatSeek() => runUserSeek(
+            queue: queue,
+            cancelDeferredResume: deferredResume.cancel,
+            operation: () async {
+              await seekMedia3Relative(
+                controller: controller,
+                pendingTarget: () => pending,
+                delta: const Duration(seconds: 10),
+                isCurrent: () => true,
+                onTarget: (target) => pending = target,
+                refreshDuration: () async {
+                  final previousProbe = lastProbe;
+                  if (previousProbe != null &&
+                      DateTime.now().difference(previousProbe) <
+                          const Duration(seconds: 1)) {
+                    return controller.value.duration;
+                  }
+                  lastProbe = DateTime.now();
+                  final duration = await probes.run(
+                    controller,
+                    () => bridge
+                        .seekableDuration(controller.playerId)
+                        .timeout(const Duration(seconds: 2)),
+                  );
+                  if (duration != null) {
+                    applyMedia3SeekableDuration(controller, duration);
+                  }
+                  return duration;
+                },
+              );
+            },
+          );
+
+      final firstRepeat = repeatSeek();
+      expect(deferredResume.isPending, isFalse);
+      final secondRepeat = repeatSeek();
+      await Future<void>.delayed(Duration.zero);
+      expect(probeCalls, 1);
+      delayedProbe.complete(90000);
+      await Future.wait([firstRepeat, secondRepeat]);
+
+      expect(controller.value.duration, const Duration(seconds: 90));
+      expect(
+        platform.seekTargets,
+        [const Duration(seconds: 10), const Duration(seconds: 20)],
+      );
+      expect(probeCalls, 1);
+      expect(resumedFromSavedPosition, isFalse);
+    },
+  );
+
+  test('a stale seekability probe does not block a replacement player', () async {
+    final probes = SeekableDurationProbeRegistry<int>();
+    final staleProbe = Completer<Duration?>();
+    var replacementProbeStarted = false;
+
+    final stale = probes.run(1, () => staleProbe.future);
+    final replacement = probes.run(2, () async {
+      replacementProbeStarted = true;
+      return const Duration(seconds: 90);
+    });
+
+    expect(await replacement, const Duration(seconds: 90));
+    expect(replacementProbeStarted, isTrue);
+    expect(probes.hasActive(1), isTrue);
+    expect(probes.hasActive(2), isFalse);
+    staleProbe.complete(const Duration(seconds: 30));
+    expect(await stale, const Duration(seconds: 30));
+    expect(probes.hasActive(1), isFalse);
   });
 
   test('back key latch accepts once until the physical key is released', () {
@@ -1340,4 +1456,51 @@ not a cue
       directory.deleteSync(recursive: true);
     }
   });
+}
+
+class _SeekTestVideoPlayerPlatform extends video_platform.VideoPlayerPlatform {
+  final seekTargets = <Duration>[];
+
+  @override
+  Future<void> init() async {}
+
+  @override
+  Future<int?> createWithOptions(
+    video_platform.VideoCreationOptions options,
+  ) async =>
+      1;
+
+  @override
+  Stream<video_platform.VideoEvent> videoEventsFor(int playerId) =>
+      Stream.value(video_platform.VideoEvent(
+        eventType: video_platform.VideoEventType.initialized,
+        duration: Duration.zero,
+        size: const Size(1920, 1080),
+      ));
+
+  @override
+  Future<void> setLooping(int playerId, bool looping) async {}
+
+  @override
+  Future<void> play(int playerId) async {}
+
+  @override
+  Future<void> pause(int playerId) async {}
+
+  @override
+  Future<void> setVolume(int playerId, double volume) async {}
+
+  @override
+  Future<void> seekTo(int playerId, Duration position) async {
+    seekTargets.add(position);
+  }
+
+  @override
+  Future<void> setPlaybackSpeed(int playerId, double speed) async {}
+
+  @override
+  Future<Duration> getPosition(int playerId) async => Duration.zero;
+
+  @override
+  Future<void> dispose(int playerId) async {}
 }

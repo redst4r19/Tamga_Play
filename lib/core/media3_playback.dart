@@ -1,4 +1,6 @@
-import 'package:flutter/services.dart';
+import 'package:video_player/video_player.dart';
+
+import 'util/playback_seek.dart';
 
 class Media3PlaybackBridge {
   static const _methods = MethodChannel('com.tamga.play/media3_playback');
@@ -13,5 +15,53 @@ class Media3PlaybackBridge {
       throw const FormatException('Invalid Media3 seekable duration');
     }
     return Duration(milliseconds: value);
+  }
+}
+
+void applyMedia3SeekableDuration(
+  VideoPlayerController controller,
+  Duration duration,
+) {
+  controller.value = controller.value.copyWith(duration: duration);
+}
+
+Future<Duration?> seekMedia3Relative({
+  required VideoPlayerController controller,
+  required Duration? Function() pendingTarget,
+  required Duration delta,
+  required bool Function() isCurrent,
+  required void Function(Duration) onTarget,
+  required Future<Duration?> Function() refreshDuration,
+}) async {
+  final duration = await refreshDuration();
+  if (!isCurrent() || duration == null) return null;
+  final target = nextSeekTarget(
+    current: controller.value.position,
+    pending: pendingTarget(),
+    delta: delta,
+    duration: duration,
+  );
+  if (target == null) return null;
+  onTarget(target);
+  await controller.seekTo(target);
+  return target;
+}
+
+class SeekableDurationProbeRegistry<K extends Object> {
+  final _active = <K, Future<Duration?>>{};
+
+  bool hasActive(K key) => _active.containsKey(key);
+
+  Future<Duration?> run(K key, Future<Duration?> Function() probe) {
+    final active = _active[key];
+    if (active != null) return active;
+
+    final future = probe();
+    late final Future<Duration?> tracked;
+    tracked = future.whenComplete(() {
+      if (identical(_active[key], tracked)) _active.remove(key);
+    });
+    _active[key] = tracked;
+    return tracked;
   }
 }

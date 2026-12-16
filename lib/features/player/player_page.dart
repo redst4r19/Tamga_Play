@@ -76,8 +76,10 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
   bool _completionHandled = false;
   final _backKeyLatch = BackKeyLatch();
   final _deferredResume = DeferredResume();
+  final _seekQueue = SerialSeekQueue();
+  final _seekabilityProbes =
+      SeekableDurationProbeRegistry<media3.VideoPlayerController>();
   Timer? _seekableDurationTimer;
-  Future<void>? _seekabilityProbe;
   DateTime? _lastSeekabilityProbeAt;
   late final _hide = ControlsHideTimer(() {
     if (mounted) _dismissControls();
@@ -424,10 +426,13 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _seek(Duration position) async {
+  Future<void> _seek(
+    Duration position, {
+    bool refreshSeekability = true,
+  }) async {
     _cancelDeferredResume();
     final controller = _media3;
-    if (_usingMedia3 && controller != null) {
+    if (_usingMedia3 && controller != null && refreshSeekability) {
       await _refreshSeekableDuration(controller);
       if (!mounted || !identical(_media3, controller)) return;
     }
@@ -436,37 +441,64 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
       _notifyUnknownDuration();
       return;
     }
+    _setPendingSeekTarget(target);
+    if (_usingMedia3) {
+      await controller?.seekTo(target);
+    } else {
+      await ps.player.seek(target);
+    }
+  }
+
+  Future<void> _seekBy(Duration delta) {
+    final controller = _media3;
+    final requestedIndex = index;
+    final requestedEngine = _usingMedia3;
+    bool isCurrent() =>
+        mounted &&
+        index == requestedIndex &&
+        _usingMedia3 == requestedEngine &&
+        identical(_media3, controller);
+
+    return runUserSeek(
+      queue: _seekQueue,
+      cancelDeferredResume: _cancelDeferredResume,
+      operation: () async {
+        if (!isCurrent()) return;
+        if (requestedEngine && controller != null) {
+          final target = await seekMedia3Relative(
+            controller: controller,
+            pendingTarget: () => _pendingSeekTarget,
+            delta: delta,
+            isCurrent: isCurrent,
+            onTarget: _setPendingSeekTarget,
+            refreshDuration: () => _refreshSeekableDuration(controller),
+          );
+          if (target == null && isCurrent()) _notifyUnknownDuration();
+          return;
+        }
+
+        final target = nextSeekTarget(
+          current: _position,
+          pending: _pendingSeekTarget,
+          delta: delta,
+          duration: _seekDuration,
+        );
+        if (target == null) {
+          _notifyUnknownDuration();
+          return;
+        }
+        await _seek(target, refreshSeekability: false);
+      },
+    );
+  }
+
+  void _setPendingSeekTarget(Duration target) {
     _pendingSeekTarget = target;
     _pendingSeekResetTimer?.cancel();
     _pendingSeekResetTimer = Timer(const Duration(milliseconds: 1500), () {
       _pendingSeekTarget = null;
       _pendingSeekResetTimer = null;
     });
-    if (_usingMedia3) {
-      await _media3?.seekTo(target);
-    } else {
-      await ps.player.seek(target);
-    }
-  }
-
-  Future<void> _seekBy(Duration delta) async {
-    final controller = _media3;
-    if (_usingMedia3 && controller != null) {
-      await _refreshSeekableDuration(controller);
-      if (!mounted || !identical(_media3, controller)) return;
-    }
-    final target = nextSeekTarget(
-      current: _position,
-      pending: _pendingSeekTarget,
-      delta: delta,
-      duration: _seekDuration,
-    );
-    if (target == null) {
-      _cancelDeferredResume();
-      _notifyUnknownDuration();
-      return;
-    }
-    await _seek(target);
   }
 
   void _clearPendingSeek() {
@@ -487,19 +519,12 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
   Future<void> _pollSeekableDuration(
     media3.VideoPlayerController controller,
   ) async {
-    final activeProbe = _seekabilityProbe;
-    if (activeProbe != null) {
-      await activeProbe;
+    if (!mounted || !identical(_media3, controller)) return;
+    if (_seekabilityProbes.hasActive(controller)) {
+      await _seekabilityProbes.run(controller, () async => null);
       return;
     }
-    if (!mounted || !identical(_media3, controller)) return;
-    final probe = _querySeekableDuration(controller);
-    _seekabilityProbe = probe;
-    try {
-      await probe;
-    } finally {
-      if (identical(_seekabilityProbe, probe)) _seekabilityProbe = null;
-    }
+    await _querySeekableDuration(controller);
   }
 
   Future<void> _querySeekableDuration(
@@ -507,14 +532,13 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
   ) async {
     _lastSeekabilityProbeAt = DateTime.now();
     try {
-      final duration = await _media3PlaybackBridge
-          .seekableDuration(controller.playerId)
-          .timeout(const Duration(seconds: 2));
-      if (!mounted || !identical(_media3, controller)) return;
-      final changed = _media3SeekableDuration != duration;
-      _media3SeekableDuration = duration;
-      if (duration != null) _deferredResume.durationAvailable(duration);
-      if (changed) setState(() {});
+      final duration = await _seekabilityProbes.run(
+        controller,
+        () => _media3PlaybackBridge
+            .seekableDuration(controller.playerId)
+            .timeout(const Duration(seconds: 2)),
+      );
+      _acceptSeekableDuration(controller, duration);
     } on PlatformException {
       _clearSeekableDuration(controller);
     } on MissingPluginException {
@@ -524,6 +548,20 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
     } on TimeoutException {
       _clearSeekableDuration(controller);
     }
+  }
+
+  void _acceptSeekableDuration(
+    media3.VideoPlayerController controller,
+    Duration? duration,
+  ) {
+    if (!mounted || !identical(_media3, controller)) return;
+    final changed = _media3SeekableDuration != duration;
+    _media3SeekableDuration = duration;
+    if (duration != null) {
+      applyMedia3SeekableDuration(controller, duration);
+      _deferredResume.durationAvailable(duration);
+    }
+    if (changed) setState(() {});
   }
 
   void _clearSeekableDuration(media3.VideoPlayerController controller) {
@@ -554,24 +592,28 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
     }
     _seekableDurationTimer = Timer.periodic(
       const Duration(seconds: 5),
-      (_) => unawaited(_refreshSeekableDuration(controller)),
+      (_) => unawaited(
+        _refreshSeekableDuration(controller).then<void>((_) {}),
+      ),
     );
-    unawaited(_refreshSeekableDuration(controller));
+    unawaited(_refreshSeekableDuration(controller).then<void>((_) {}));
   }
 
-  Future<void> _refreshSeekableDuration(
+  Future<Duration?> _refreshSeekableDuration(
     media3.VideoPlayerController controller,
   ) async {
+    if (!mounted || !identical(_media3, controller)) return null;
     final lastProbe = _lastSeekabilityProbeAt;
-    if (_seekabilityProbe != null) {
-      await _seekabilityProbe;
-      return;
+    if (_seekabilityProbes.hasActive(controller)) {
+      await _pollSeekableDuration(controller);
+      return _media3SeekableDuration;
     }
     if (lastProbe != null &&
         DateTime.now().difference(lastProbe) < const Duration(seconds: 1)) {
-      return;
+      return _media3SeekableDuration;
     }
     await _pollSeekableDuration(controller);
+    return _media3SeekableDuration;
   }
 
   void _cancelDeferredResume() {
