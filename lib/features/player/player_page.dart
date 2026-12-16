@@ -1722,7 +1722,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
       child: SafeArea(
         top: false,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxHeight: 140),
+          constraints: const BoxConstraints(maxHeight: 176),
           child: Theme(
             data: Theme.of(context).copyWith(
               iconButtonTheme: IconButtonThemeData(
