@@ -281,9 +281,21 @@ void main() {
     ));
     await tester.pump(const Duration(milliseconds: 200));
     expect(tester.takeException(), isNull);
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(tester.takeException(), isNull);
+    for (final key in [
+      LogicalKeyboardKey.arrowRight,
+      LogicalKeyboardKey.space,
+      LogicalKeyboardKey.mediaPlayPause,
+      LogicalKeyboardKey.arrowUp,
+      LogicalKeyboardKey.arrowDown,
+      LogicalKeyboardKey.pageUp,
+      LogicalKeyboardKey.channelDown,
+      LogicalKeyboardKey.keyM,
+    ]) {
+      await tester.sendKeyEvent(key);
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(tester.takeException(), isNull, reason: '$key');
+    }
+    expect(platform.seekTargets, isEmpty);
 
     probe.complete(false);
     for (var i = 0; i < 10; i++) {
@@ -291,6 +303,50 @@ void main() {
     }
     expect(tester.takeException(), isNull);
     expect(find.byType(PlayerPage), findsOneWidget);
+  });
+
+  testWidgets('PlayerPage: Back leaves while engine detection is pending',
+      (tester) async {
+    final db = AppDb.openAt(':memory:');
+    addTearDown(db.dispose);
+    final probe = Completer<bool>();
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        repoProvider.overrideWithValue(ContentRepo(db)),
+        settingsProvider.overrideWithValue(SettingsStore(db)),
+      ],
+      child: MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(
+                builder: (_) => PlayerPage(
+                  queue: const ListQueue([
+                    PlayEntry(title: 'Film', url: 'https://example.test/v.mp4'),
+                  ]),
+                  index: 0,
+                  debugEngine: PlaybackEngine.media3,
+                  debugTvProbe: () => probe.future,
+                ),
+              ),
+            ),
+            child: const Text('Open'),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('Open'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(PlayerPage), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(PlayerPage), findsNothing);
+    probe.complete(false);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('PlayerPage: failed seek reverts pending target and Back unwinds',

@@ -181,6 +181,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
   Future<void> _boot() async {
     _androidTv = widget.debugAndroidTv ??
         await (widget.debugTvProbe ?? isAndroidTvDevice)();
+    if (!mounted) return;
     _enginePreference = ref.read(settingsProvider).playbackEngineFor(_engineScope);
     _engine = widget.debugEngine ??
         choosePlaybackEngine(
@@ -892,6 +893,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
       }
       return KeyEventResult.handled;
     }
+    if (!_engineChosen) return KeyEventResult.handled;
     if (_scrub.isActive) return _onScrubKey(e, k);
     if (!_focus.hasPrimaryFocus) return KeyEventResult.ignored;
     if (e is KeyRepeatEvent) {
