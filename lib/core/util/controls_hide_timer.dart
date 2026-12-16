@@ -18,3 +18,11 @@ class ControlsHideTimer {
     _timer = null;
   }
 }
+
+bool controlsHideSuspended({
+  required bool modalActive,
+  required bool adjustingSlider,
+  required bool scrubbing,
+  required bool pointersDown,
+}) =>
+    modalActive || adjustingSlider || scrubbing || pointersDown;

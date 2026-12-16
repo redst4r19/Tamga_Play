@@ -32,6 +32,7 @@ import 'package:iptv_player/data/parsers/m3u_parser.dart';
 import 'package:iptv_player/features/common/widgets.dart';
 import 'package:iptv_player/features/browse/live_preview_layout.dart';
 import 'package:iptv_player/features/player/control_key_activity.dart';
+import 'package:iptv_player/features/player/remote_timeline.dart';
 import 'package:iptv_player/features/player/seek_action_button.dart';
 import 'package:iptv_player/features/player/subtitle_caption.dart';
 import 'package:iptv_player/features/player/subtitle_style_dialog.dart';
@@ -1149,6 +1150,87 @@ not a cue
     platform.failSeeks = false;
     expect(await relative(), const Duration(seconds: 10));
     expect(platform.seekTargets, [const Duration(seconds: 10)]);
+  });
+
+  testWidgets('focused timeline: arrows adjust, OK applies once, Back cancels',
+      (tester) async {
+    final scrub = TimelineScrub();
+    final seeks = <Duration>[];
+    var changes = 0;
+    var pokes = 0;
+    late StateSetter rebuild;
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: StatefulBuilder(builder: (context, setState) {
+          rebuild = setState;
+          return RemoteTimeline(
+            position: const Duration(seconds: 50),
+            duration: const Duration(seconds: 100),
+            scrub: scrub,
+            onScrubChanged: () {
+              changes++;
+              rebuild(() {});
+            },
+            onSeek: seeks.add,
+            onInteraction: () => pokes++,
+          );
+        }),
+      ),
+    ));
+    final focusNode = Focus.of(tester.element(find.byType(Slider)));
+    focusNode.requestFocus();
+    await tester.pump();
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    expect(seeks, isEmpty);
+    expect(scrub.target, const Duration(seconds: 70));
+    expect(pokes, greaterThan(0));
+    expect(changes, 2);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    expect(scrub.isActive, isFalse);
+    expect(seeks, isEmpty);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    expect(scrub.target, const Duration(seconds: 40));
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    expect(seeks, [const Duration(seconds: 40)]);
+    expect(scrub.isActive, isFalse);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    expect(seeks, hasLength(1));
+  });
+
+  testWidgets('controls auto-hide stays suspended while adjusting the timeline',
+      (tester) async {
+    expect(
+      controlsHideSuspended(
+          modalActive: false,
+          adjustingSlider: false,
+          scrubbing: true,
+          pointersDown: false),
+      isTrue,
+    );
+    expect(
+      controlsHideSuspended(
+          modalActive: false,
+          adjustingSlider: false,
+          scrubbing: false,
+          pointersDown: false),
+      isFalse,
+    );
+    var hides = 0;
+    final timer = ControlsHideTimer(() => hides++);
+    addTearDown(timer.cancel);
+    timer.reset(
+        suspended: controlsHideSuspended(
+            modalActive: false,
+            adjustingSlider: false,
+            scrubbing: true,
+            pointersDown: false));
+    await tester.pump(const Duration(seconds: 30));
+    expect(hides, 0);
   });
 
   test('timeline scrub adjusts target without seeking until committed', () {

@@ -28,6 +28,7 @@ import '../../data/net.dart';
 import 'control_key_activity.dart';
 import 'play_queue.dart';
 import 'player_service.dart';
+import 'remote_timeline.dart';
 import 'seek_action_button.dart';
 import 'subtitle_caption.dart';
 import 'subtitle_style_dialog.dart';
@@ -775,7 +776,12 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
 
   void _scheduleHide() {
     _hide.reset(
-      suspended: _modalActive || _adjustingSlider || _controlPointers.isNotEmpty,
+      suspended: controlsHideSuspended(
+        modalActive: _modalActive,
+        adjustingSlider: _adjustingSlider,
+        scrubbing: _scrub.isActive,
+        pointersDown: _controlPointers.isNotEmpty,
+      ),
     );
   }
 
@@ -1685,40 +1691,23 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
   }
 
   Widget _seekBar() {
-    Widget build(Duration livePos, Duration dur) {
-      final pos = _scrub.target ?? livePos;
-      final maxMs = dur.inMilliseconds <= 0 ? 1 : dur.inMilliseconds;
-      return Row(children: [
-        const SizedBox(width: 12),
-        Text(dur > Duration.zero ? fmtDuration(pos) : 'Bilinmiyor',
-            style: TextStyle(
-                color: _scrub.isActive ? Colors.amberAccent : Colors.white,
-                fontWeight: _scrub.isActive ? FontWeight.bold : null)),
-        Expanded(
-          child: Slider(
-            value: pos.inMilliseconds.clamp(0, maxMs).toDouble(),
-            max: maxMs.toDouble(),
-            onChanged: dur > Duration.zero
-                ? (v) {
-                    _poke();
-                    _seek(Duration(milliseconds: v.round()));
-                  }
-                : null,
-            onChangeStart: (_) {
-              _adjustingSlider = true;
-              _poke();
-            },
-            onChangeEnd: (_) {
-              _adjustingSlider = false;
-              _poke();
-            },
-          ),
-        ),
-        Text(dur > Duration.zero ? fmtDuration(dur) : 'Bilinmiyor',
-            style: const TextStyle(color: Colors.white)),
-        const SizedBox(width: 12),
-      ]);
-    }
+    Widget build(Duration pos, Duration dur) => RemoteTimeline(
+          position: pos,
+          duration: dur,
+          scrub: _scrub,
+          formatTime: fmtDuration,
+          onScrubChanged: () => setState(() {}),
+          onSeek: (target) => unawaited(_seek(target)),
+          onInteraction: _poke,
+          onDragStart: () {
+            _adjustingSlider = true;
+            _poke();
+          },
+          onDragEnd: () {
+            _adjustingSlider = false;
+            _poke();
+          },
+        );
 
     final controller = _media3;
     if (_usingMedia3 && controller != null) {
