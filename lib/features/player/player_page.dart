@@ -1467,8 +1467,6 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
   Widget _overlay() {
     final title = entry.epTitle != null ? '${entry.title} — ${entry.epTitle}' : entry.title;
     final tracks = ps.player.state.tracks;
-    final media3SubtitleTrackNames =
-        media3SubtitleTrackDisplayNames(_media3SubtitleTracks);
 
     Widget actionRow() => SingleChildScrollView(
           scrollDirection: Axis.horizontal,
@@ -1571,7 +1569,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
                 tooltip: 'Altyazı Stüdyosu',
                 icon: const Icon(Icons.subtitles_outlined, color: Colors.white),
                 onPressed: _showSubtitleStudio,
-              ),
+              )
             else
               _menu<Object>(Icons.subtitles_outlined, 'Altyazı', [
                 for (final track in tracks.subtitle)
