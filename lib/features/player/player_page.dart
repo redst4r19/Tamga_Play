@@ -1518,7 +1518,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
                   onPressed: _togglePlayback,
                 ),
               )
-            else
+            else if (!_usingMedia3)
               StreamBuilder<bool>(
                 stream: ps.player.stream.playing,
                 initialData: ps.player.state.playing,
