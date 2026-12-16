@@ -247,6 +247,52 @@ void main() {
     expect(find.byType(SubtitleStyleDialog), findsNothing);
   });
 
+  testWidgets('PlayerPage: delayed engine detection never builds libmpv',
+      (tester) async {
+    final db = AppDb.openAt(':memory:');
+    addTearDown(db.dispose);
+    final previousPlatform = video_platform.VideoPlayerPlatform.instance;
+    final platform = _SeekTestVideoPlayerPlatform()
+      ..duration = const Duration(seconds: 90);
+    video_platform.VideoPlayerPlatform.instance = platform;
+    addTearDown(() => video_platform.VideoPlayerPlatform.instance = previousPlatform);
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const channel = MethodChannel('com.tamga.play/media3_playback');
+    messenger.setMockMethodCallHandler(channel, (call) async => 90000);
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final probe = Completer<bool>();
+
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        repoProvider.overrideWithValue(ContentRepo(db)),
+        settingsProvider.overrideWithValue(SettingsStore(db)),
+      ],
+      child: MaterialApp(
+        home: PlayerPage(
+          queue: const ListQueue([
+            PlayEntry(title: 'Film', url: 'https://example.test/v.mp4'),
+          ]),
+          index: 0,
+          debugEngine: PlaybackEngine.media3,
+          debugTvProbe: () => probe.future,
+        ),
+      ),
+    ));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(tester.takeException(), isNull);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(tester.takeException(), isNull);
+
+    probe.complete(false);
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(tester.takeException(), isNull);
+    expect(find.byType(PlayerPage), findsOneWidget);
+  });
+
   testWidgets('PlayerPage: failed seek reverts pending target and Back unwinds',
       (tester) async {
     final db = AppDb.openAt(':memory:');

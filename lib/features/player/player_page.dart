@@ -49,10 +49,12 @@ class PlayerPage extends ConsumerStatefulWidget {
     this.start,
     @visibleForTesting this.debugEngine,
     @visibleForTesting this.debugAndroidTv,
+    @visibleForTesting this.debugTvProbe,
   });
   final PlayQueue queue;
   final PlaybackEngine? debugEngine;
   final bool? debugAndroidTv;
+  final Future<bool> Function()? debugTvProbe;
   final int index;
   final Duration? start;
   @override
@@ -64,6 +66,8 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
   late final PlayerService ps;
   late PlaybackEnginePreference _enginePreference;
   late PlaybackEngine _engine;
+  // False until _boot() has picked an engine; nothing may touch libmpv before.
+  bool _engineChosen = false;
   media3.VideoPlayerController? _media3;
   media3.VideoPlayerController? _resumeSeekController;
   Duration? _media3SeekableDuration;
@@ -123,13 +127,25 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
         section: entry.item?.section ?? (entry.live ? Section.live : Section.movie),
       );
   Duration get _position =>
-      _usingMedia3 ? (_media3?.value.position ?? Duration.zero) : ps.player.state.position;
+      !_engineChosen
+          ? Duration.zero
+          : _usingMedia3
+              ? (_media3?.value.position ?? Duration.zero)
+              : ps.player.state.position;
   Duration get _duration =>
-      _usingMedia3 ? (_media3?.value.duration ?? Duration.zero) : ps.player.state.duration;
+      !_engineChosen
+          ? Duration.zero
+          : _usingMedia3
+              ? (_media3?.value.duration ?? Duration.zero)
+              : ps.player.state.duration;
   Duration get _seekDuration =>
       _usingMedia3 ? (_media3SeekableDuration ?? Duration.zero) : _duration;
   double get _volume =>
-      _usingMedia3 ? ((_media3?.value.volume ?? 1) * 100) : ps.player.state.volume;
+      !_engineChosen
+          ? 100
+          : _usingMedia3
+              ? ((_media3?.value.volume ?? 1) * 100)
+              : ps.player.state.volume;
 
   @override
   void initState() {
@@ -163,7 +179,8 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
   }
 
   Future<void> _boot() async {
-    _androidTv = widget.debugAndroidTv ?? await isAndroidTvDevice();
+    _androidTv = widget.debugAndroidTv ??
+        await (widget.debugTvProbe ?? isAndroidTvDevice)();
     _enginePreference = ref.read(settingsProvider).playbackEngineFor(_engineScope);
     _engine = widget.debugEngine ??
         choosePlaybackEngine(
@@ -171,6 +188,8 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
           isAndroid: Platform.isAndroid,
           isAndroidTv: _androidTv,
         );
+    if (!mounted) return;
+    setState(() => _engineChosen = true);
     if (_usingMedia3) {
       try {
         await _openMedia3(entry, widget.start);
@@ -969,6 +988,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
 
   // ───────────── Video + en-boy oranı ─────────────
   Widget _video() {
+    if (!_engineChosen) return const SizedBox.expand();
     final media3Controller = _media3;
     if (_usingMedia3 && media3Controller == null) return const SizedBox.expand();
     if (_usingMedia3) {
@@ -1127,7 +1147,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
                       ),
                     ),
                   ),
-                if (controls)
+                if (controls && _engineChosen)
                   Positioned(
                     left: 0,
                     right: 0,
