@@ -37,13 +37,13 @@ class SerialSeekQueue {
       release.complete();
     }
   }
+}
 
-  Future<T> runUserSeek<T>({
-    required SerialSeekQueue queue,
-    required void Function() cancelDeferredResume,
-    required Future<T> Function() operation,
-  }) {
-    cancelDeferredResume();
-    return queue.run(operation);
-  }
+Future<T> runUserSeek<T>({
+  required SerialSeekQueue queue,
+  required void Function() cancelDeferredResume,
+  required Future<T> Function() operation,
+}) {
+  cancelDeferredResume();
+  return queue.run(operation);
 }
