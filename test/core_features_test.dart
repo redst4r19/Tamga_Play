@@ -505,7 +505,9 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
       expect(find.textContaining('H.264'), findsNothing);
       expect(find.textContaining('Akış hızı: Bilinmiyor'), findsOneWidget);
-      expect(tester.takeException(), isNull);
+      final overflow = tester.takeException();
+      if (overflow is FlutterError) debugPrint(overflow.toStringDeep());
+      expect(overflow, isNull);
     });
   }
 
