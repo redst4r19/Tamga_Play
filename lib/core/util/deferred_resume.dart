@@ -40,3 +40,26 @@ class DeferredResume {
     _onSeek = null;
   }
 }
+
+/// Keeps a saved resume position from being overwritten while it has not been
+/// applied. Released by a successful resume, a deliberate user seek, or real
+/// progress past the saved position.
+class ResumeProgressGuard {
+  Duration? _saved;
+
+  bool get isActive => _saved != null;
+
+  void arm(Duration saved) => _saved = saved;
+
+  void release() => _saved = null;
+
+  bool allowsSave(Duration position) {
+    final saved = _saved;
+    if (saved == null) return true;
+    if (position >= saved) {
+      _saved = null;
+      return true;
+    }
+    return false;
+  }
+}

@@ -1024,6 +1024,72 @@ not a cue
     await checkLayout(const Size(320, 100), horizontal: false);
   });
 
+  test('queued seeks and resume are dropped after the source is replaced',
+      () async {
+    final queue = SerialSeekQueue();
+    final epoch = PlaybackEpoch();
+    var userGen = 0;
+    final applied = <String>[];
+    final gate = Completer<void>();
+
+    Future<void> seek(String name) {
+      userGen++;
+      final e = epoch.value;
+      return runUserSeek(
+        queue: queue,
+        cancelDeferredResume: () {},
+        operation: () async {
+          await gate.future;
+          if (!epoch.isCurrent(e)) return;
+          applied.add(name);
+        },
+      );
+    }
+
+    final slider = seek('old-slider');
+    epoch.bump(); // next episode / same index reopened
+    final fresh = seek('new');
+    gate.complete();
+    await Future.wait([slider, fresh]);
+    expect(applied, ['new']);
+
+    // in-flight resume superseded by a newer user seek
+    final resumeGen = userGen;
+    final resume = queue.run(() async {
+      if (resumeGen != userGen) return;
+      applied.add('resume');
+    });
+    userGen++;
+    await resume;
+    expect(applied, ['new']);
+  });
+
+  test('unapplied resume does not overwrite saved progress in SQLite', () {
+    final appDb = AppDb.openAt(':memory:');
+    try {
+      final repo = ContentRepo(appDb);
+      repo.saveProgress('k', 80000, 100000);
+      final guard = ResumeProgressGuard()..arm(const Duration(seconds: 80));
+      void save(Duration pos) {
+        if (guard.allowsSave(pos)) {
+          repo.saveProgress('k', pos.inMilliseconds, 100000);
+        }
+      }
+
+      save(const Duration(seconds: 3)); // timed out, late duration, exit
+      expect(repo.progress('k')!.pos, 80000);
+      guard.release(); // deliberate user seek
+      save(const Duration(seconds: 5));
+      expect(repo.progress('k')!.pos, 5000);
+
+      guard.arm(const Duration(seconds: 50));
+      save(const Duration(seconds: 51)); // real progress past saved point
+      expect(repo.progress('k')!.pos, 51000);
+    } finally {
+      appDb.dispose();
+    }
+  });
+
   test('Continue groups M3U episode progress and isolates providers', () {
     final appDb = AppDb.openAt(':memory:');
     try {

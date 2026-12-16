@@ -76,6 +76,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
   bool _completionHandled = false;
   final _backKeyLatch = BackKeyLatch();
   final _deferredResume = DeferredResume();
+  final _resumeGuard = ResumeProgressGuard();
   final _seekQueue = SerialSeekQueue();
   final _seekabilityProbes =
       SeekableDurationProbeRegistry<media3.VideoPlayerController>();
@@ -197,6 +198,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
   }
 
   Future<void> _start(int i, Duration? start) async {
+    _openEpoch.bump();
     _clearPendingSeek();
     index = i;
     entry = widget.queue.entryAt(i);
@@ -247,10 +249,12 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
     if (Platform.isAndroid) await _attachMedia3Subtitles(controller);
     if (!mounted || !identical(_media3, controller)) return;
     if (start != null && start > Duration.zero) {
+      _resumeGuard.arm(start);
       _deferredResume.start(
         position: start,
         onSeek: (target) {
           if (mounted && identical(_media3, controller)) {
+            _resumeGuard.release();
             unawaited(_resumeMedia3(controller, target));
           }
         },
@@ -428,21 +432,24 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
   }
 
   int _userSeekGeneration = 0;
+  final _openEpoch = PlaybackEpoch();
 
   Future<void> _seek(Duration position) {
     _userSeekGeneration++;
     final controller = _media3;
     final engine = _usingMedia3;
+    final epoch = _openEpoch.value;
     return runUserSeek(
       queue: _seekQueue,
       cancelDeferredResume: _cancelDeferredResume,
       operation: () async {
         if (!mounted ||
+            !_openEpoch.isCurrent(epoch) ||
             _usingMedia3 != engine ||
             !identical(_media3, controller)) {
           return;
         }
-        await _seekNow(position);
+        await _seekNow(position, epoch: epoch);
       },
     );
   }
@@ -450,17 +457,24 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
   Future<void> _seekNow(
     Duration position, {
     bool refreshSeekability = true,
+    int? epoch,
   }) async {
     final controller = _media3;
+    final openEpoch = epoch ?? _openEpoch.value;
     if (_usingMedia3 && controller != null && refreshSeekability) {
       await _refreshSeekableDuration(controller);
-      if (!mounted || !identical(_media3, controller)) return;
+      if (!mounted ||
+          !identical(_media3, controller) ||
+          !_openEpoch.isCurrent(openEpoch)) {
+        return;
+      }
     }
     final target = clampSeekPosition(position, _seekDuration);
     if (target == null) {
       _notifyUnknownDuration();
       return;
     }
+    if (!_openEpoch.isCurrent(openEpoch)) return;
     _setPendingSeekTarget(target);
     if (_usingMedia3) {
       await controller?.seekTo(target);
@@ -474,8 +488,10 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
     final controller = _media3;
     final requestedIndex = index;
     final requestedEngine = _usingMedia3;
+    final requestedEpoch = _openEpoch.value;
     bool isCurrent() =>
         mounted &&
+        _openEpoch.isCurrent(requestedEpoch) &&
         index == requestedIndex &&
         _usingMedia3 == requestedEngine &&
         identical(_media3, controller);
@@ -508,7 +524,8 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
           _notifyUnknownDuration();
           return;
         }
-        await _seekNow(target, refreshSeekability: false);
+        await _seekNow(target,
+            refreshSeekability: false, epoch: requestedEpoch);
       },
     );
   }
@@ -639,6 +656,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
 
   void _cancelDeferredResume() {
     _deferredResume.cancel();
+    _resumeGuard.release();
   }
 
   Future<void> _resumeMedia3(
@@ -647,10 +665,12 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
   ) async {
     _resumeSeekController = controller;
     final generation = _userSeekGeneration;
+    final epoch = _openEpoch.value;
     try {
       await _seekQueue.run(() async {
         if (!mounted ||
             generation != _userSeekGeneration ||
+            !_openEpoch.isCurrent(epoch) ||
             !identical(_media3, controller)) {
           return;
         }
@@ -699,6 +719,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
     if (!force && now - _lastSave < 10000) return; // en çok 10 sn'de bir yaz
     _lastSave = now;
     final pos = _position;
+    if (!_resumeGuard.allowsSave(pos)) return;
     if (pos.inMilliseconds > dur.inMilliseconds * 0.95) {
       repo.clearProgress(key); // izlenmiş say
     } else {

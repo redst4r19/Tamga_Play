@@ -47,3 +47,14 @@ Future<T> runUserSeek<T>({
   cancelDeferredResume();
   return queue.run(operation);
 }
+
+/// Identifies one opened media item so queued seeks never reach a later item.
+class PlaybackEpoch {
+  int _value = 0;
+
+  int get value => _value;
+
+  int bump() => ++_value;
+
+  bool isCurrent(int epoch) => epoch == _value;
+}
