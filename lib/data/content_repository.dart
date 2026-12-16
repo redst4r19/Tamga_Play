@@ -194,7 +194,7 @@ class ContentRepo {
       case ListKind.continueWatching:
         return (
           from: 'FROM items i JOIN v_categories c ON c.id=i.category_id AND c.hidden=0 '
-              'WHERE i.server_id=? AND i.section=? AND EXISTS ('
+              'WHERE i.server_id=? AND i.section=? AND (EXISTS ('
               'SELECT 1 FROM progress p WHERE '
               "(p.key = (CAST(i.server_id AS TEXT) || '|' || i.section || '|' || i.ext_id) "
               "OR (i.section='series' AND substr(p.key,1,length(CAST(i.server_id AS TEXT) || '|' || i.section || '|' || i.ext_id || '|')) = (CAST(i.server_id AS TEXT) || '|' || i.section || '|' || i.ext_id || '|')) "
@@ -202,7 +202,19 @@ class ContentRepo {
               'SELECT 1 FROM items j WHERE j.server_id=i.server_id AND j.category_id=i.category_id '
               'AND j.series_key=i.series_key AND p.key=(CAST(j.server_id AS TEXT) || \'|\' || j.section || \'|\' || j.ext_id)))) '
               'AND p.position_ms>30000 AND p.duration_ms>0 '
-              'AND p.position_ms < p.duration_ms*0.95)',
+              'AND p.position_ms < p.duration_ms*0.95) '
+              // A finished episode keeps the series listed while a later episode is unwatched.
+              "OR (i.section='series' AND i.series_key IS NOT NULL AND EXISTS ("
+              'SELECT 1 FROM items w JOIN watched_episodes we ON we.server_id=w.server_id '
+              'AND we.series_key=w.series_key AND we.episode_id=w.ext_id '
+              'JOIN items n ON n.server_id=w.server_id AND n.category_id=w.category_id '
+              'AND n.series_key=w.series_key AND n.section=\'series\' '
+              'AND (COALESCE(n.season_no,1)>COALESCE(w.season_no,1) OR (COALESCE(n.season_no,1)=COALESCE(w.season_no,1) '
+              'AND COALESCE(n.episode_no,1)>COALESCE(w.episode_no,1))) '
+              'WHERE w.server_id=i.server_id AND w.category_id=i.category_id AND w.series_key=i.series_key '
+              'AND w.section=\'series\' AND NOT EXISTS ('
+              'SELECT 1 FROM watched_episodes nw WHERE nw.server_id=n.server_id '
+              'AND nw.series_key=n.series_key AND nw.episode_id=n.ext_id))))',
           order: 'i.id DESC',
           args: base,
           cap: 200,

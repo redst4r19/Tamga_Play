@@ -1419,6 +1419,41 @@ not a cue
     }
   });
 
+  test('Continue keeps a series with a finished episode and an unwatched next one', () {
+    final appDb = AppDb.openAt(':memory:');
+    try {
+      final repo = ContentRepo(appDb);
+      final ids = <int>[];
+      for (final name in ['One', 'Two']) {
+        appDb.execute('INSERT INTO servers(name,type) VALUES(?,?)',
+            [name, SourceType.m3uUrl.name]);
+        final server = appDb.lastInsertRowId;
+        ids.add(server);
+        appDb.execute(
+            'INSERT INTO categories(server_id,section,ext_id,name) VALUES(?,?,?,?)',
+            [server, Section.series.name, 'series', 'Series']);
+        final cat = appDb.lastInsertRowId;
+        for (var e = 1; e <= 2; e++) {
+          appDb.execute(
+              'INSERT INTO items(server_id,section,ext_id,category_id,name,name_norm,series_key,season_no,episode_no) '
+              'VALUES(?,?,?,?,?,?,?,?,?)',
+              [server, Section.series.name, 'e$e', cat, 'S S01E0$e', 's', 'sk', 1, e]);
+        }
+      }
+      List<MediaItem> cont(int s) => repo
+          .page(ListSpec(s, Section.series, ListKind.continueWatching), 0, 10);
+      expect(cont(ids[0]), isEmpty);
+      repo.saveProgress('${ids[0]}|series|e1', 3500000, 3600000);
+      repo.markEpisodeWatched(ids[0], 'sk', 'e1');
+      expect(cont(ids[0]), hasLength(1));
+      expect(cont(ids[1]), isEmpty);
+      repo.markEpisodeWatched(ids[0], 'sk', 'e2');
+      expect(cont(ids[0]), isEmpty);
+    } finally {
+      appDb.dispose();
+    }
+  });
+
   test('Continue groups M3U episode progress and isolates providers', () {
     final appDb = AppDb.openAt(':memory:');
     try {
