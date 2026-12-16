@@ -14,10 +14,7 @@ const discoverTurkeyPlatforms = <String>[
 ];
 
 class DiscoverPage extends StatelessWidget {
-  const DiscoverPage({super.key, this.verifiedRows = const {}});
-
-  /// Platform name → titles from a verified source. Empty by default.
-  final Map<String, List<String>> verifiedRows;
+  const DiscoverPage({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -49,33 +46,17 @@ class DiscoverPage extends StatelessWidget {
   }
 
   Widget _row(String platform) {
-    final titles = verifiedRows[platform];
-    if (titles == null || titles.isEmpty) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: Card(
-          child: ListTile(
-            key: ValueKey('discover-empty-$platform'),
-            leading: const Icon(Icons.info_outline),
-            title: const Text('Kullanılabilir değil'),
-            subtitle: Text('$platform için doğrulanmış Türkiye sıralama '
-                'kaynağı bağlı değil.'),
-          ),
+    // No verified region/platform/ranking integration exists yet. Adding one
+    // must separately prove region, platform and rank, and cap rows at 10.
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Card(
+        child: ListTile(
+          key: ValueKey('discover-empty-$platform'),
+          leading: const Icon(Icons.info_outline),
+          title: const Text('Kullanılabilir değil'),
+          subtitle: Text('$platform için doğrulanmış sıralama kaynağı bağlı değil.'),
         ),
-      );
-    }
-    return SizedBox(
-      height: 56,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        children: [
-          for (var i = 0; i < titles.length; i++)
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: Chip(label: Text('${i + 1}. ${titles[i]}')),
-            ),
-        ],
       ),
     );
   }
