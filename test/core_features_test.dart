@@ -1118,6 +1118,39 @@ not a cue
     }
   });
 
+  test('failed relative seek reverts pending target so a retry is not skewed',
+      () async {
+    final previousPlatform = video_platform.VideoPlayerPlatform.instance;
+    final platform = _SeekTestVideoPlayerPlatform();
+    video_platform.VideoPlayerPlatform.instance = platform;
+    final controller = media3.VideoPlayerController.networkUrl(
+      Uri.parse('https://example.test/video.m3u8'),
+    );
+    addTearDown(() async {
+      await controller.dispose();
+      video_platform.VideoPlayerPlatform.instance = previousPlatform;
+    });
+    await controller.initialize();
+    applyMedia3SeekableDuration(controller, const Duration(seconds: 90));
+    Duration? pending;
+    Future<Duration?> relative() => seekMedia3Relative(
+          controller: controller,
+          pendingTarget: () => pending,
+          delta: const Duration(seconds: 10),
+          isCurrent: () => true,
+          onTarget: (t) => pending = t,
+          refreshDuration: () async => const Duration(seconds: 90),
+          onFailed: (previous) => pending = previous,
+        );
+
+    platform.failSeeks = true;
+    await expectLater(relative(), throwsStateError);
+    expect(pending, isNull);
+    platform.failSeeks = false;
+    expect(await relative(), const Duration(seconds: 10));
+    expect(platform.seekTargets, [const Duration(seconds: 10)]);
+  });
+
   test('timeline scrub adjusts target without seeking until committed', () {
     final scrub = TimelineScrub();
     expect(
@@ -1614,6 +1647,7 @@ not a cue
 
 class _SeekTestVideoPlayerPlatform extends video_platform.VideoPlayerPlatform {
   final seekTargets = <Duration>[];
+  bool failSeeks = false;
 
   @override
   Future<void> init() async {}
@@ -1646,6 +1680,7 @@ class _SeekTestVideoPlayerPlatform extends video_platform.VideoPlayerPlatform {
 
   @override
   Future<void> seekTo(int playerId, Duration position) async {
+    if (failSeeks) throw StateError('seek failed');
     seekTargets.add(position);
   }
 

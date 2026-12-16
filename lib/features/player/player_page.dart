@@ -477,10 +477,18 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
       return;
     }
     if (!_openEpoch.isCurrent(openEpoch)) return;
+    final previousPending = _pendingSeekTarget;
     _setPendingSeekTarget(target);
     if (_usingMedia3) {
       if (controller == null) return;
-      await controller.seekTo(target);
+      try {
+        await controller.seekTo(target);
+      } catch (_) {
+        if (_openEpoch.isCurrent(openEpoch)) {
+          _revertPendingSeekTarget(previousPending);
+        }
+        rethrow;
+      }
       if (!mounted ||
           !identical(_media3, controller) ||
           !_openEpoch.isCurrent(openEpoch)) {
@@ -518,6 +526,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
             delta: delta,
             isCurrent: isCurrent,
             onTarget: _setPendingSeekTarget,
+            onFailed: _revertPendingSeekTarget,
             refreshDuration: () => _refreshSeekableDuration(controller),
           );
           if (target == null && isCurrent()) _notifyUnknownDuration();
@@ -548,6 +557,14 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
       _pendingSeekTarget = null;
       _pendingSeekResetTimer = null;
     });
+  }
+
+  void _revertPendingSeekTarget(Duration? previous) {
+    if (previous == null) {
+      _clearPendingSeek();
+    } else {
+      _setPendingSeekTarget(previous);
+    }
   }
 
   void _clearPendingSeek() {
@@ -1555,59 +1572,6 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
                 icon: const Icon(Icons.subtitles_outlined, color: Colors.white),
                 onPressed: _showSubtitleStudio,
               ),
-            if (false)
-              _menu<String>(
-                Icons.subtitles_outlined,
-                'Altyazı',
-                [
-                for (final track in _media3SubtitleTracks)
-                  PopupMenuItem(
-                    value: 'track:${track.id}',
-                    child: Row(
-                      children: [
-                        Expanded(child: Text(media3SubtitleTrackNames[track.id]!)),
-                        if (_selectedMedia3SubtitleTrackId == track.id)
-                          const Icon(Icons.check, size: 18),
-                      ],
-                    ),
-                  ),
-                if (_media3SubtitleTracks.isEmpty)
-                  PopupMenuItem<String>(
-                    enabled: false,
-                    child: Text(
-                      _media3SubtitleBridgeError ??
-                          'Bu akışta seçilebilir yazı altyazısı bulunamadı.',
-                    ),
-                  ),
-                const PopupMenuItem<String>(
-                  value: 'disableNative',
-                  child: Text('Gömülü/HLS altyazıyı kapat'),
-                ),
-                const PopupMenuItem<String>(
-                  value: 'refreshTracks',
-                  child: Text('Altyazı parçalarını yenile'),
-                ),
-                const PopupMenuItem<String>(
-                    value: 'file', child: Text('Harici SRT/VTT yükle…')),
-                if (_media3SubtitleName != null ||
-                    _selectedMedia3SubtitleTrackId != null)
-                  PopupMenuItem<String>(
-                    value: 'toggle',
-                    child: Text(
-                      _media3SubtitlesEnabled
-                          ? 'Altyazıyı gizle'
-                          : 'Altyazıyı göster',
-                    ),
-                  ),
-                if (_media3SubtitleName != null)
-                  const PopupMenuItem<String>(
-                      value: 'clear', child: Text('Harici altyazıyı kaldır')),
-                const PopupMenuDivider(),
-                const PopupMenuItem<String>(
-                    value: 'style', child: Text('Altyazı görünümü…')),
-                ],
-                _onMedia3SubMenu,
-              )
             else
               _menu<Object>(Icons.subtitles_outlined, 'Altyazı', [
                 for (final track in tracks.subtitle)

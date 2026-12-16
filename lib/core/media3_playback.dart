@@ -42,6 +42,7 @@ Future<Duration?> seekMedia3Relative({
   required bool Function() isCurrent,
   required void Function(Duration) onTarget,
   required Future<Duration?> Function() refreshDuration,
+  void Function(Duration? previous)? onFailed,
 }) async {
   final duration = await refreshDuration();
   if (!isCurrent() || duration == null) return null;
@@ -52,8 +53,14 @@ Future<Duration?> seekMedia3Relative({
     duration: duration,
   );
   if (target == null) return null;
+  final previous = pendingTarget();
   onTarget(target);
-  await controller.seekTo(target);
+  try {
+    await controller.seekTo(target);
+  } catch (_) {
+    onFailed?.call(previous);
+    rethrow;
+  }
   return target;
 }
 
