@@ -1039,6 +1039,9 @@ class _State extends ConsumerState<PlayerPage> {
             !viewport.height.isFinite
         ? 'Bilinmiyor'
         : '${viewport.width.round()} × ${viewport.height.round()} dp';
+    final sourceAspect = size == null || size.isEmpty
+        ? 'Bilinmiyor'
+        : (size.width / size.height).toStringAsFixed(3);
     await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
@@ -1049,8 +1052,12 @@ class _State extends ConsumerState<PlayerPage> {
           children: [
             Text('Motor: ${_usingMedia3 ? 'Media3' : 'libmpv'}'),
             Text('Çözümleyici: ${_usingMedia3 ? 'Media3 otomatik' : ps.videoDecoder.label}'),
+            if (_usingMedia3) const Text('Görüntü yüzeyi: TextureView'),
             Text('Çözünürlük: $resolution'),
+            Text('Kaynak oranı: $sourceAspect'),
+            Text('Ölçekleme: ${aspect.label}'),
             if (_usingMedia3) Text('Görüntü alanı: $viewportSize'),
+            const Text('Codec bilgisi: Bu oynatıcı köprüsünde sunulmuyor'),
             Text('Süre: ${_duration > Duration.zero ? fmtDuration(_duration) : 'Bilinmiyor'}'),
             Text('Konum: ${fmtDuration(_position)}'),
             Text('Arabelleğe alma: ${buffering ? 'Evet' : 'Hayır'}'),
