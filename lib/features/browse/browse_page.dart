@@ -135,6 +135,21 @@ class _State extends ConsumerState<BrowsePage> {
     ];
     for (final c in repo.categories(sv, section)) {
       out.add(RailEntry(c.name, null, ListSpec(sv, section, ListKind.category, c.id), cat: c));
+      if (section == Section.movie || section == Section.series) {
+        out
+          ..add(RailEntry(
+            '  ${c.name} • Son eklenenler',
+            Icons.new_releases_outlined,
+            ListSpec(sv, section, ListKind.categoryRecent, c.id),
+            cat: c,
+          ))
+          ..add(RailEntry(
+            '  ${c.name} • Yerel Tamga Trendleri',
+            Icons.local_fire_department_outlined,
+            ListSpec(sv, section, ListKind.categoryTrends, c.id),
+            cat: c,
+          ));
+      }
     }
     return out;
   }

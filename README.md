@@ -9,7 +9,7 @@ Tamga Play is a Flutter IPTV player for Android phones and Android TV. The V1.5.
 - Retains SmartPlay preferences, browse focus/scroll memory, one-action Back handling, and stable player video layout from V1.5.1. The TCL green-strip and remote behavior still require physical-device validation.
 - Player controls hide after 10 seconds of inactivity. Remote key presses and repeats reset the timer, while open menus, active slider adjustment and pointer interactions suspend it.
 - Home and browse cards share layout tokens; browse focus transitions respect reduced-motion settings, and poster placeholders adapt to light and dark themes.
-- Tamga Trends rankings are calculated locally from playback counts and available provider ratings, not claimed as global viewing statistics.
+- Provider categories retain their own recent-additions and local-play-count views; category names are not treated as platform identity. Tamga Trends use local playback counts and available provider ratings, not global viewing statistics.
 - No verified Türkiye platform-catalog or ranking source is connected, so dedicated Netflix, Prime Video, HBO Max, Disney+, and Apple TV+ rows are not shown. Provider category names are not treated as verified platform identity.
 - The feature registry keeps cloud sync, same-stream recording, and family profiles unavailable. Available features remain free; no payments or entitlement enforcement are present.
 

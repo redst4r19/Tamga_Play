@@ -256,6 +256,8 @@ void main() {
     await tester.pumpWidget(buildButton(canSeek: true));
     await tester.tap(button);
     expect(seekCount, 1);
+    await tester.pumpWidget(buildButton(canSeek: false));
+    expect(tester.widget<IconButton>(button).onPressed, isNull);
   });
 
   testWidgets('subtitle outline does not draw a box when background is off',
@@ -322,6 +324,35 @@ void main() {
     },
   );
 
+  test('duplicate Media3 subtitle labels get neutral track indexes', () {
+    final tracks = [
+      Media3SubtitleTrack.fromMap({
+        'groupIndex': 0,
+        'trackIndex': 0,
+        'label': 'Türkçe',
+        'language': 'tr',
+        'mimeType': 'text/vtt',
+        'selected': false,
+      }),
+      Media3SubtitleTrack.fromMap({
+        'groupIndex': 0,
+        'trackIndex': 1,
+        'label': 'Türkçe',
+        'language': 'tr',
+        'mimeType': 'text/vtt',
+        'selected': false,
+      }),
+    ];
+
+    expect(
+      media3SubtitleTrackDisplayNames(tracks),
+      {
+        '0:0': 'Türkçe • tr • Parça 1.1',
+        '0:1': 'Türkçe • tr • Parça 1.2',
+      },
+    );
+  });
+
   test(
     'Media3 subtitle bridge requests tracks from the existing player instance',
     () async {
@@ -354,7 +385,8 @@ void main() {
     },
   );
 
-  test('Media3 playback bridge reads seekable duration from the active player',
+  test(
+      'Media3 seekability can appear later without a saved resume position',
       () async {
     const channel = MethodChannel('com.tamga.play/media3_playback');
     final messenger =
@@ -371,6 +403,10 @@ void main() {
     expect(await bridge.seekableDuration(42), isNull);
     result = 90000;
     expect(await bridge.seekableDuration(42), const Duration(seconds: 90));
+    result = null;
+    expect(await bridge.seekableDuration(42), isNull);
+    result = 120000;
+    expect(await bridge.seekableDuration(42), const Duration(seconds: 120));
     expect(calls.last.method, 'getSeekableDuration');
     expect(calls.last.arguments, {'playerId': 42});
     result = -1;
@@ -560,30 +596,6 @@ void main() {
     expect(
       clampSeekPosition(const Duration(seconds: -10), const Duration(seconds: -1)),
       isNull,
-    );
-  });
-
-  test('unknown seekability is probed even without a pending resume', () {
-    expect(
-      needsSeekableDurationProbe(
-        seekableDuration: null,
-        resumePending: false,
-      ),
-      isTrue,
-    );
-    expect(
-      needsSeekableDurationProbe(
-        seekableDuration: const Duration(minutes: 2),
-        resumePending: false,
-      ),
-      isFalse,
-    );
-    expect(
-      needsSeekableDurationProbe(
-        seekableDuration: const Duration(minutes: 2),
-        resumePending: true,
-      ),
-      isTrue,
     );
   });
 
@@ -953,6 +965,71 @@ not a cue
       expect(firstContinue, hasLength(1));
       expect(firstContinue.single.extId, 'episode-1');
       expect(secondContinue, isEmpty);
+    } finally {
+      appDb.dispose();
+    }
+  });
+
+  test('category recent and local trends stay within their provider category',
+      () {
+    final appDb = AppDb.openAt(':memory:');
+    try {
+      final repo = ContentRepo(appDb);
+      appDb.execute(
+        'INSERT INTO servers(name,type) VALUES(?,?)',
+        ['Test', SourceType.m3uUrl.name],
+      );
+      final serverId = appDb.lastInsertRowId;
+      appDb.execute(
+        'INSERT INTO categories(server_id,section,ext_id,name) VALUES(?,?,?,?)',
+        [serverId, Section.movie.name, 'movies-a', 'Movies A'],
+      );
+      final categoryA = appDb.lastInsertRowId;
+      appDb.execute(
+        'INSERT INTO categories(server_id,section,ext_id,name) VALUES(?,?,?,?)',
+        [serverId, Section.movie.name, 'movies-b', 'Movies B'],
+      );
+      final categoryB = appDb.lastInsertRowId;
+
+      void addItem({
+        required String id,
+        required int categoryId,
+        required int added,
+        required int plays,
+      }) {
+        appDb.execute(
+          'INSERT INTO items(server_id,section,ext_id,category_id,name,name_norm,added_ts,play_count) '
+          'VALUES(?,?,?,?,?,?,?,?)',
+          [
+            serverId,
+            Section.movie.name,
+            id,
+            categoryId,
+            id,
+            id,
+            added,
+            plays,
+          ],
+        );
+      }
+
+      addItem(id: 'old', categoryId: categoryA, added: 1, plays: 1);
+      addItem(id: 'recent', categoryId: categoryA, added: 2, plays: 2);
+      addItem(id: 'other-category', categoryId: categoryB, added: 3, plays: 99);
+
+      final recent = repo.page(
+        ListSpec(serverId, Section.movie, ListKind.categoryRecent, categoryA),
+        0,
+        10,
+      );
+      final trends = repo.page(
+        ListSpec(serverId, Section.movie, ListKind.categoryTrends, categoryA),
+        0,
+        10,
+      );
+
+      expect(recent.map((item) => item.extId), ['recent', 'old']);
+      expect(trends.map((item) => item.extId), ['recent', 'old']);
     } finally {
       appDb.dispose();
     }

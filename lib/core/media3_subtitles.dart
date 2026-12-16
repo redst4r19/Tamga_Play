@@ -58,11 +58,29 @@ class Media3SubtitleTrack {
       );
 }
 
+Map<String, String> media3SubtitleTrackDisplayNames(
+  Iterable<Media3SubtitleTrack> tracks,
+) {
+  final names = tracks.toList(growable: false);
+  final nameCounts = <String, int>{};
+  for (final track in names) {
+    nameCounts.update(track.displayName, (count) => count + 1,
+        ifAbsent: () => 1);
+  }
+  return {
+    for (final track in names)
+      track.id: nameCounts[track.displayName]! > 1
+          ? '${track.displayName} • Parça ${track.groupIndex + 1}.${track.trackIndex + 1}'
+          : track.displayName,
+  };
+}
+
 int compareMedia3SubtitleTracks(Media3SubtitleTrack a, Media3SubtitleTrack b) {
   final aPriority = a.selected ? 0 : 1;
   final bPriority = b.selected ? 0 : 1;
   if (aPriority != bPriority) return aPriority.compareTo(bPriority);
-  return a.displayName.compareTo(b.displayName);
+  final nameOrder = a.displayName.compareTo(b.displayName);
+  return nameOrder != 0 ? nameOrder : a.id.compareTo(b.id);
 }
 
 class Media3SubtitleBridge {

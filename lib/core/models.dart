@@ -51,7 +51,16 @@ enum AspectMode {
 }
 
 /// Bir içerik listesinin türü: gerçek kategori ya da sanal listeler.
-enum ListKind { category, trends, recent, favorites, history, continueWatching }
+enum ListKind {
+  category,
+  categoryRecent,
+  categoryTrends,
+  trends,
+  recent,
+  favorites,
+  history,
+  continueWatching,
+}
 
 class Server {
   const Server({

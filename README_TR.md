@@ -13,7 +13,7 @@ Android derlemesi, Media3 1.9.2 kullanan BSD lisanslı `video_player_android` 2.
 
 Kayıtlı altyazı görünümü yoksa arka plan kutusu kapalıdır ve altyazı alt konumda gösterilir. Önceden kaydedilmiş tercihler korunur.
 
-Doğrulanmış Türkiye bölgesi katalog/veri kaynağı bulunmadığından Netflix, Prime Video, HBO Max, Disney+ veya Apple TV+ için özel katalog ya da sıralama gösterilmez. Sağlayıcı oynatma sayısı varsa “Yerel Tamga Trendleri” yalnız bu yerel veriyi yansıtır; global popülerlik iddiası taşımaz. Sağlayıcı kategori adları platform kimliğinin kanıtı sayılmaz.
+Doğrulanmış Türkiye bölgesi katalog/veri kaynağı bulunmadığından Netflix, Prime Video, HBO Max, Disney+ veya Apple TV+ için özel katalog ya da sıralama gösterilmez. Sağlayıcı kategorilerinin son eklenenler ve cihazdaki yerel oynatma sayısına dayalı listeleri korunur; kategori adları platform kimliğinin kanıtı sayılmaz. “Yerel Tamga Trendleri” global popülerlik iddiası taşımaz.
 
 ## Derleme ve doğrulama
 
@@ -25,4 +25,4 @@ Depoda Android upload-keystore GitHub Actions sırrı bulunmuyor. Bu nedenle ür
 
 Sağlayıcı adresleri/kimlik bilgileri, içe aktarılan katalog bilgileri, favoriler, izleme geçmişi/ilerlemesi ve tercihler uygulamanın yerel SQLite veritabanında saklanır; sağlayıcı kimlik bilgileri uygulama katmanında şifrelenmez. Sağlayıcı istekleri uygulamadan doğrudan yapılandırılan sağlayıcıya gider; Tamga tarafından işletilen bir servise bu veriler gönderilmez ve analitik/telemetri dışa aktarımı yoktur. IPTV uyumluluğu için şifresiz HTTP'ye izin verilir; mümkün olduğunda HTTPS kullanın. İsteğe bağlı bağlantı tanılaması kullanıcı başlatınca çalışır: DNS/HTTP/API denetimlerini yapılandırılmış sağlayıcıya yapar, Xtream ucunda kimlik doğrulaması yapabilir ve canlı akıştan 1 MiB eşiğine ulaştıktan sonra durur; son parça bu eşiği aşabilir. Sağlayıcı bu istekleri ve cihazın ağ adresini görebilir. Uygulama tanılama raporunu dışa aktarmıyor. Harici altyazı dosyaları oynatma için yerelde okunur, yüklenmez.
 
-Bulut eşitleme, üçüncü taraf depolama hesabı girişi, akış kaydı, isteğe bağlı aile profilleri ve ödeme ile kilitlenen özellikler uygulanmamıştır. Bulut belirteci veya sağlayıcı kimlik bilgisi alınmaz. Oynatıcı mevcut aynı-akış kayıt hattını doğrulayamadığı için kayıt başlatılmaz; ikinci bir akış isteği yapmak yerine canlı oynatıcıdaki kayıt eylemi devre dışı gösterilir.
+Bulut eşitleme, üçüncü taraf depolama hesabı girişi, akış kaydı, isteğe bağlı aile profilleri ve ödeme ile kilitlenen özellikler uygulanmamıştır. Bulut depolama belirteci alınmaz; sağlayıcı kimlik bilgileri kullanıcı tarafından girilir ve yerel SQLite'ta saklanır. Oynatıcı mevcut aynı-akış kayıt hattını doğrulayamadığı için kayıt başlatılmaz; ikinci bir akış isteği yapmak yerine canlı oynatıcıdaki kayıt eylemi devre dışı gösterilir.
