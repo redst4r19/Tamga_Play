@@ -227,7 +227,7 @@ class VideoPlayerPlugin
   }
 
   private fun handlePlaybackMethodCall(call: MethodCall, result: MethodChannel.Result) {
-    if (call.method != "getSeekableDuration") {
+    if (call.method != "getSeekableDuration" && call.method != "getVideoDiagnostics") {
       result.notImplemented()
       return
     }
@@ -237,7 +237,11 @@ class VideoPlayerPlugin
       result.error("unknown_video_player", "Media3 player is no longer available", null)
       return
     }
-    result.success(player.getSeekableDuration())
+    if (call.method == "getVideoDiagnostics") {
+      result.success(player.getVideoDiagnostics())
+    } else {
+      result.success(player.getSeekableDuration())
+    }
   }
 
   private fun handleSubtitleMethodCall(call: MethodCall, result: MethodChannel.Result) {

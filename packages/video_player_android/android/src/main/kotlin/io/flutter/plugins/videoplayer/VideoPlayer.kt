@@ -16,6 +16,7 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.text.CueGroup
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import io.flutter.view.TextureRegistry.SurfaceProducer
 import kotlin.math.max
@@ -59,11 +60,26 @@ constructor(
         }
       }
 
+  @Volatile private var videoDecoderName: String? = null
+  private val decoderListener =
+      object : AnalyticsListener {
+        @OptIn(UnstableApi::class)
+        override fun onVideoDecoderInitialized(
+            eventTime: AnalyticsListener.EventTime,
+            decoderName: String,
+            initializedTimestampMs: Long,
+            initializationDurationMs: Long
+        ) {
+          videoDecoderName = decoderName
+        }
+      }
+
   // TODO: Migrate to stable API, see https://github.com/flutter/flutter/issues/147039.
   init {
     exoPlayer.setMediaItem(mediaItem)
     exoPlayer.prepare()
     exoPlayer.addListener(subtitleListener)
+    exoPlayer.addAnalyticsListener(decoderListener)
     val listener = createExoPlayerEventListener(exoPlayer, surfaceProducer)
     exoPlayerEventListener = listener
     exoPlayer.addListener(listener)
@@ -111,6 +127,27 @@ constructor(
   fun getSeekableDuration(): Long? {
     val duration = exoPlayer.duration
     return if (exoPlayer.isCurrentMediaItemSeekable && duration > 0) duration else null
+  }
+
+  /** Values reported by the ExoPlayer instance only; never contains the media URI. */
+  @OptIn(UnstableApi::class)
+  fun getVideoDiagnostics(): Map<String, Any?> {
+    val format = exoPlayer.videoFormat
+    val size = exoPlayer.videoSize
+    return mapOf(
+        "sampleMimeType" to format?.sampleMimeType,
+        "codecs" to format?.codecs,
+        "formatWidth" to format?.width?.takeIf { it > 0 },
+        "formatHeight" to format?.height?.takeIf { it > 0 },
+        "formatPixelRatio" to format?.pixelWidthHeightRatio?.toDouble(),
+        "formatRotation" to format?.rotationDegrees,
+        "frameRate" to format?.frameRate?.takeIf { it > 0f }?.toDouble(),
+        "videoWidth" to size.width.takeIf { it > 0 },
+        "videoHeight" to size.height.takeIf { it > 0 },
+        "videoPixelRatio" to size.pixelWidthHeightRatio.toDouble(),
+        "unappliedRotation" to size.unappliedRotationDegrees,
+        "decoderName" to videoDecoderName,
+        "surfaceHandlesCropAndRotation" to surfaceProducer?.handlesCropAndRotation())
   }
 
   @OptIn(UnstableApi::class)

@@ -13,6 +13,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import '../../core/models.dart';
 import '../../core/device_profile.dart';
 import '../../core/feature_registry.dart';
+import '../../core/media3_diagnostics.dart';
 import '../../core/media3_playback.dart';
 import '../../core/playback_engine.dart';
 import '../../core/providers.dart';
@@ -1185,6 +1186,16 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
     _hide.cancel();
     _modalActive = true;
     final controller = _media3;
+    Media3VideoDiagnostics? nativeVideo;
+    if (_usingMedia3 && controller != null) {
+      try {
+        nativeVideo =
+            await _media3PlaybackBridge.videoDiagnostics(controller.playerId);
+      } catch (_) {
+        nativeVideo = null;
+      }
+      if (!mounted) return;
+    }
     final size = _usingMedia3
         ? controller?.value.size
         : Size(
@@ -1241,7 +1252,18 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
             if (_usingMedia3) Text('Görüntü alanı: $viewportSize'),
             Text('Kontrol katmanı: ${controls ? 'Görünür' : 'Gizli'} • $overlaySizeText'),
             Text('Altyazı katmanı: $subtitleOverlay'),
-            const Text('Codec bilgisi: Bu oynatıcı köprüsünde sunulmuyor'),
+            if (_usingMedia3 && nativeVideo != null)
+              for (final line in nativeVideo.lines()) Text(line)
+            else
+              const Text('Codec bilgisi: Bilinmiyor (bu motor sunmuyor)'),
+            const SizedBox(height: 8),
+            const Text(
+              'TCL karşılaştırma listesi (kök neden kanıtı değildir):\n'
+              '• Aynı DRM\'siz yerel klibi başka cihazda ve TCL\'de deneyin.\n'
+              '• Kontrol katmanı açık/kapalı; sığdır/yakınlaştır ile karşılaştırın.\n'
+              '• Codec/çözücü satırlarını kaydedin; URL veya kimlik bilgisi kaydetmeyin.\n'
+              '• Ekran görüntüsü ayrı/korumalı yüzeyleri içermeyebilir; fotoğrafla doğrulayın.',
+            ),
             Text('Süre: ${_duration > Duration.zero ? fmtDuration(_duration) : 'Bilinmiyor'}'),
             Text('Konum: ${fmtDuration(_position)}'),
             Text('Arabelleğe alma: ${buffering ? 'Evet' : 'Hayır'}'),

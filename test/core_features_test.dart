@@ -13,6 +13,7 @@ import 'package:iptv_player/core/feature_registry.dart';
 import 'package:iptv_player/core/models.dart';
 import 'package:iptv_player/core/playback_engine.dart';
 import 'package:iptv_player/core/media3_subtitles.dart';
+import 'package:iptv_player/core/media3_diagnostics.dart';
 import 'package:iptv_player/core/media3_playback.dart';
 import 'package:iptv_player/core/settings.dart';
 import 'package:iptv_player/core/tamga_themes.dart';
@@ -1062,6 +1063,30 @@ not a cue
     userGen++;
     await resume;
     expect(applied, ['new']);
+  });
+
+  test('Media3 video diagnostics show unknown for missing fields', () {
+    final full = Media3VideoDiagnostics.fromMap({
+      'sampleMimeType': 'video/hevc',
+      'codecs': 'hvc1.1.6.L93',
+      'videoWidth': 1920,
+      'videoHeight': 1080,
+      'videoPixelRatio': 1.0,
+      'decoderName': 'c2.test.hevc',
+      'surfaceHandlesCropAndRotation': true,
+    }).lines().join('\n');
+    expect(full, contains('video/hevc / hvc1.1.6.L93'));
+    expect(full, contains('c2.test.hevc'));
+    expect(full, contains('1920 × 1080'));
+    expect(full, contains('Flutter yüzeyi yönetiyor'));
+    final empty = Media3VideoDiagnostics.fromMap({
+      'videoPixelRatio': 0.0,
+      'codecs': ' ',
+    }).lines().join('\n');
+    expect(empty, contains('Çözücü: Bilinmiyor'));
+    expect(empty, contains('Yüzey kırpma/döndürme: Bilinmiyor'));
+    expect(empty, contains('Çözücü çıkışı/kırpma: Bilinmiyor'));
+    expect(empty, isNot(contains('http')));
   });
 
   test('unapplied resume does not overwrite saved progress in SQLite', () {

@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
 
+import 'media3_diagnostics.dart';
 import 'util/playback_seek.dart';
 
 class Media3PlaybackBridge {
@@ -16,6 +17,14 @@ class Media3PlaybackBridge {
       throw const FormatException('Invalid Media3 seekable duration');
     }
     return Duration(milliseconds: value);
+  }
+
+  Future<Media3VideoDiagnostics?> videoDiagnostics(int playerId) async {
+    final value = await _methods.invokeMethod<Map<Object?, Object?>>(
+      'getVideoDiagnostics',
+      {'playerId': playerId},
+    );
+    return value == null ? null : Media3VideoDiagnostics.fromMap(value);
   }
 }
 
