@@ -6,11 +6,11 @@ import '../common/cinema.dart';
 /// so every row states that honestly instead of inventing rankings, and no
 /// provider content is attributed to a platform.
 const discoverTurkeyPlatforms = <String>[
-  'Netflix',
-  'Prime Video',
-  'Disney+',
-  'Gain',
-  'TOD',
+  'Amazon Prime Video TR',
+  'Netflix TR',
+  'HBO Max TR',
+  'Disney+ TR',
+  'Apple TV+ TR',
 ];
 
 class DiscoverPage extends StatelessWidget {

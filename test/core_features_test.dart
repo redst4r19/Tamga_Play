@@ -1166,7 +1166,14 @@ not a cue
           scrollable: find.byType(Scrollable).first);
       expect(find.byKey(ValueKey('discover-empty-$p')), findsOneWidget);
     }
-    expect(discoverTurkeyPlatforms, hasLength(5));
+    expect(discoverTurkeyPlatforms, [
+      'Amazon Prime Video TR',
+      'Netflix TR',
+      'HBO Max TR',
+      'Disney+ TR',
+      'Apple TV+ TR',
+    ]);
+    expect(find.text('Kullanılabilir değil'), findsWidgets);
     expect(find.byType(Chip), findsNothing);
   });
 
