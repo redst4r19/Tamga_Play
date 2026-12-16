@@ -22,9 +22,10 @@ class _IptvAppState extends ConsumerState<IptvApp> {
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<int>(
     valueListenable: tamgaThemeIndex,
-    builder: (context, selected, _) => BackKeyRepeatScope(child: MaterialApp(
+    builder: (context, selected, _) => MaterialApp(
       title: 'Tamga Play',
       debugShowCheckedModeBanner: false,
+      builder: (context, child) => BackKeyRepeatScope(child: child!),
       theme: tamgaTheme(selected).copyWith(
         pageTransitionsTheme: const PageTransitionsTheme(builders: {
           TargetPlatform.android: _NoTransition(),
@@ -35,7 +36,7 @@ class _IptvAppState extends ConsumerState<IptvApp> {
         }),
       ),
       home: const TamgaSplash(),
-    )),
+    ),
   );
 }
 class _NoTransition extends PageTransitionsBuilder {
