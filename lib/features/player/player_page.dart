@@ -1465,7 +1465,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
 
   Widget _overlay() {
     final title = entry.epTitle != null ? '${entry.title} — ${entry.epTitle}' : entry.title;
-    final tracks = ps.player.state.tracks;
+    Tracks tracksNow() => ps.player.state.tracks;
 
     Widget actionRow() => SingleChildScrollView(
           scrollDirection: Axis.horizontal,
@@ -1558,9 +1558,9 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
               ], _selectMedia3AudioTrack)
             else
               _menu<AudioTrack>(Icons.audiotrack, 'Ses parçası', [
-                if (tracks.audio.isEmpty)
+                if (tracksNow().audio.isEmpty)
                   const PopupMenuItem(enabled: false, child: Text('Parça bilgisi yok')),
-                for (final track in tracks.audio)
+                for (final track in tracksNow().audio)
                   PopupMenuItem(value: track, child: Text(_trackName(track))),
               ], ps.player.setAudioTrack),
             if (_usingMedia3)
@@ -1571,7 +1571,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
               )
             else
               _menu<Object>(Icons.subtitles_outlined, 'Altyazı', [
-                for (final track in tracks.subtitle)
+                for (final track in tracksNow().subtitle)
                   PopupMenuItem<Object>(value: track, child: Text(_trackName(track))),
                 const PopupMenuDivider(),
                 const PopupMenuItem<Object>(value: 'file', child: Text('Harici altyazı yükle…')),
