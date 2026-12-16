@@ -342,9 +342,10 @@ void main() {
     }
     expect(tester.takeException(), isNull);
     expect(find.byType(PlayerPage), findsOneWidget);
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-    await tester.pump(const Duration(milliseconds: 100));
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    for (var i = 0; i < 3; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump(const Duration(milliseconds: 100));
+    }
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.byType(PlayerPage), findsNothing);
     probe.complete(false);
