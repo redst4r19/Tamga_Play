@@ -439,13 +439,14 @@ void main() {
       await tester.pumpAndSettle();
 
       final previousKeyUps = rootUps;
-      await tester.sendKeyDownEvent(backKey);
+      const physicalBackKey = PhysicalKeyboardKey.escape;
+      await tester.sendKeyDownEvent(backKey, physicalKey: physicalBackKey);
       await tester.pumpAndSettle();
       expect(find.text('Root route'), findsOneWidget);
 
-      await tester.sendKeyRepeatEvent(backKey);
+      await tester.sendKeyRepeatEvent(backKey, physicalKey: physicalBackKey);
       expect(rootRepeats, 0);
-      await tester.sendKeyUpEvent(backKey);
+      await tester.sendKeyUpEvent(backKey, physicalKey: physicalBackKey);
       expect(rootUps, previousKeyUps + 1);
     }
 
