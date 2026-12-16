@@ -40,7 +40,7 @@ ThemeData tamgaTheme(int index) {
         color: p.light ? const Color(0xFF0F172A) : Colors.white,
       ),
     ),
-    cardTheme: CardTheme(
+    cardTheme: CardThemeData(
       elevation: 0,
       color: Color.alphaBlend(
           p.accent.withValues(alpha: p.light ? .06 : .08), p.background),
