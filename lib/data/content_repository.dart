@@ -143,6 +143,38 @@ class ContentRepo {
           Map.of(row),
       ];
 
+  /// First existing unwatched episode after the furthest watched one. Only
+  /// episodes with known season and episode numbers count as ordered, so
+  /// series without a reliable order (e.g. ungrouped Xtream cards) return null.
+  NextEpisode? nextEpisode(MediaItem item) {
+    final info = db.select('SELECT series_key FROM items WHERE id=?', [item.id]);
+    if (info.isEmpty || info.first['series_key'] == null) return null;
+    final key = info.first['series_key'] as String;
+    final anchor = db.select(
+      'SELECT w.season_no AS s, w.episode_no AS e FROM items w '
+      'JOIN watched_episodes we ON we.server_id=w.server_id AND we.series_key=w.series_key '
+      'AND we.episode_id=w.ext_id '
+      "WHERE w.server_id=? AND w.category_id=? AND w.series_key=? AND w.section='series' "
+      'AND w.season_no IS NOT NULL AND w.episode_no IS NOT NULL '
+      'ORDER BY w.season_no DESC, w.episode_no DESC LIMIT 1',
+      [item.serverId, item.categoryId, key],
+    );
+    if (anchor.isEmpty) return null;
+    final rows = db.select(
+      'SELECT n.* FROM items n '
+      "WHERE n.server_id=? AND n.category_id=? AND n.series_key=? AND n.section='series' "
+      'AND n.season_no IS NOT NULL AND n.episode_no IS NOT NULL '
+      'AND (n.season_no>? OR (n.season_no=? AND n.episode_no>?)) '
+      'AND NOT EXISTS (SELECT 1 FROM watched_episodes nw WHERE nw.server_id=n.server_id '
+      'AND nw.series_key=n.series_key AND nw.episode_id=n.ext_id) '
+      'ORDER BY n.season_no, n.episode_no, n.id LIMIT 1',
+      [item.serverId, item.categoryId, key, anchor.first['s'], anchor.first['s'], anchor.first['e']],
+    );
+    if (rows.isEmpty) return null;
+    final r = rows.first;
+    return NextEpisode(MediaItem.fromRow(r), r['season_no'] as int, r['episode_no'] as int);
+  }
+
   List<MediaItem> seriesEpisodes(MediaItem item) {
     final info = db.select('SELECT series_key FROM items WHERE id=?', [item.id]);
     if (info.isEmpty || info.first['series_key'] == null) return [item];
@@ -418,4 +450,13 @@ class ContentRepo {
         for (final r in db.select('SELECT server_id,section,ext_id,sort_order,hidden,locked FROM category_prefs'))
           Map.of(r)
       ];
+}
+
+class NextEpisode {
+  const NextEpisode(this.item, this.season, this.episode);
+  final MediaItem item;
+  final int season, episode;
+
+  String get label =>
+      'S${season.toString().padLeft(2, '0')}E${episode.toString().padLeft(2, '0')}';
 }

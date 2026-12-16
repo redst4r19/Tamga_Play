@@ -1512,6 +1512,40 @@ not a cue
     }
   });
 
+  test('nextEpisode returns the first existing unwatched ordered episode', () {
+    final appDb = AppDb.openAt(':memory:');
+    try {
+      final repo = ContentRepo(appDb);
+      appDb.execute('INSERT INTO servers(name,type) VALUES(?,?)',
+          ['One', SourceType.m3uUrl.name]);
+      final server = appDb.lastInsertRowId;
+      appDb.execute(
+          'INSERT INTO categories(server_id,section,ext_id,name) VALUES(?,?,?,?)',
+          [server, Section.series.name, 'series', 'Series']);
+      final cat = appDb.lastInsertRowId;
+      void add(String id, int? s, int? e) => appDb.execute(
+          'INSERT INTO items(server_id,section,ext_id,category_id,name,name_norm,series_key,season_no,episode_no) '
+          'VALUES(?,?,?,?,?,?,?,?,?)',
+          [server, Section.series.name, id, cat, 'S $id', 's', 'sk', s, e]);
+      add('e1', 1, 1);
+      add('e2', 1, 2);
+      add('e4', 1, 4); // e3 missing: next is the first that exists
+      add('x', null, null); // unknown order is ignored
+      MediaItem first() => MediaItem.fromRow(
+          appDb.select('SELECT * FROM items WHERE ext_id=?', ['e1']).first);
+      expect(repo.nextEpisode(first()), isNull); // nothing watched yet
+      repo.markEpisodeWatched(server, 'sk', 'e1');
+      expect(repo.nextEpisode(first())!.item.extId, 'e2');
+      expect(repo.nextEpisode(first())!.label, 'S01E02');
+      repo.markEpisodeWatched(server, 'sk', 'e2');
+      expect(repo.nextEpisode(first())!.item.extId, 'e4');
+      repo.markEpisodeWatched(server, 'sk', 'e4');
+      expect(repo.nextEpisode(first()), isNull);
+    } finally {
+      appDb.dispose();
+    }
+  });
+
   test('Continue groups M3U episode progress and isolates providers', () {
     final appDb = AppDb.openAt(':memory:');
     try {

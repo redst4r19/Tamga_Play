@@ -627,7 +627,9 @@ class _State extends ConsumerState<BrowsePage> {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
-      subtitle: section == Section.live ? NowNextBar(repo: repo, item: it) : null,
+      subtitle: section == Section.live
+          ? NowNextBar(repo: repo, item: it)
+          : _nextEpisodeText(it),
       trailing: Icon(
         repo.isFav(it) ? Icons.star : Icons.star_border,
         color: repo.isFav(it) ? Colors.amber : null,
@@ -642,6 +644,18 @@ class _State extends ConsumerState<BrowsePage> {
       onLongActivate: () => _fav(it),
       child: row,
     );
+  }
+
+  Widget? _nextEpisodeText(MediaItem it) {
+    if (src.spec.kind != ListKind.continueWatching || section != Section.series) {
+      return null;
+    }
+    final next = repo.nextEpisode(it);
+    if (next == null) return null;
+    return Text('Sonraki: ${next.label}',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: Theme.of(context).textTheme.bodySmall);
   }
 
   Widget _poster(MediaItem it, int i) {
@@ -679,16 +693,23 @@ class _State extends ConsumerState<BrowsePage> {
           Container(
             padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
             color: Theme.of(context).colorScheme.surface.withValues(alpha: .92),
-            child: Text(
-              section == Section.series
-                  ? (parseSeriesIdentity(it.name)?.title ?? it.name)
-                  : it.name,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context)
-                  .textTheme
-                  .bodyMedium
-                  ?.copyWith(fontWeight: FontWeight.w600),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  section == Section.series
+                      ? (parseSeriesIdentity(it.name)?.title ?? it.name)
+                      : it.name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context)
+                      .textTheme
+                      .bodyMedium
+                      ?.copyWith(fontWeight: FontWeight.w600),
+                ),
+                if (_nextEpisodeText(it) case final next?) next,
+              ],
             ),
           ),
         ]),
