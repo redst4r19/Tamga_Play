@@ -1182,7 +1182,10 @@ not a cue
     await tester.pump();
 
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump();
+    expect(scrub.target, const Duration(seconds: 60));
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump();
     expect(seeks, isEmpty);
     expect(scrub.target, const Duration(seconds: 70));
     expect(pokes, greaterThan(0));
