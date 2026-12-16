@@ -342,7 +342,7 @@ void main() {
       const MaterialApp(
         home: SubtitleCaption(
           text: 'Caption',
-          style: SubStyle(box: true, outline: false, backgroundOpacity: .5),
+          style: SubStyle(box: true, outline: false, shadow: false, backgroundOpacity: .5),
         ),
       ),
     );
