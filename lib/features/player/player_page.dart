@@ -29,6 +29,7 @@ import 'control_key_activity.dart';
 import 'play_queue.dart';
 import 'player_service.dart';
 import 'remote_timeline.dart';
+import 'subtitle_studio_dialog.dart';
 import 'seek_action_button.dart';
 import 'subtitle_caption.dart';
 import 'subtitle_style_dialog.dart';
@@ -1278,65 +1279,13 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
     final names = media3SubtitleTrackDisplayNames(_media3SubtitleTracks);
     final choice = await showDialog<String>(
       context: context,
-      builder: (context) => SimpleDialog(
-        title: const Text('Altyazı Stüdyosu'),
-        children: [
-          if (_media3SubtitleTracks.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
-              child: Text(
-                _media3SubtitleBridgeError ??
-                    'Bu akışta seçilebilir yazı altyazısı bulunamadı. '
-                        'Görüntü tabanlı (bitmap) parçalar bu oynatıcıda listelenmez.',
-              ),
-            ),
-          for (final track in _media3SubtitleTracks)
-            ListTile(
-              autofocus: track.id == _selectedMedia3SubtitleTrackId,
-              leading: Icon(_selectedMedia3SubtitleTrackId == track.id
-                  ? Icons.radio_button_checked
-                  : Icons.radio_button_unchecked),
-              title: Text(names[track.id] ?? track.displayName),
-              subtitle: Text(track.mimeType),
-              onTap: () => Navigator.pop(context, 'track:${track.id}'),
-            ),
-          ListTile(
-            leading: const Icon(Icons.subtitles_off_outlined),
-            title: const Text('Gömülü/HLS altyazıyı kapat'),
-            onTap: () => Navigator.pop(context, 'disableNative'),
-          ),
-          ListTile(
-            leading: const Icon(Icons.refresh),
-            title: const Text('Altyazı parçalarını yenile'),
-            onTap: () => Navigator.pop(context, 'refreshTracks'),
-          ),
-          ListTile(
-            leading: const Icon(Icons.file_open_outlined),
-            title: const Text('Harici SRT/VTT yükle…'),
-            onTap: () => Navigator.pop(context, 'file'),
-          ),
-          if (_media3SubtitleName != null || _selectedMedia3SubtitleTrackId != null)
-            ListTile(
-              leading: Icon(_media3SubtitlesEnabled
-                  ? Icons.visibility_off_outlined
-                  : Icons.visibility_outlined),
-              title: Text(_media3SubtitlesEnabled
-                  ? 'Altyazıyı gizle'
-                  : 'Altyazıyı göster'),
-              onTap: () => Navigator.pop(context, 'toggle'),
-            ),
-          if (_media3SubtitleName != null)
-            ListTile(
-              leading: const Icon(Icons.delete_outline),
-              title: const Text('Harici altyazıyı kaldır'),
-              onTap: () => Navigator.pop(context, 'clear'),
-            ),
-          ListTile(
-            leading: const Icon(Icons.format_size),
-            title: const Text('Altyazı görünümü…'),
-            onTap: () => Navigator.pop(context, 'style'),
-          ),
-        ],
+      builder: (context) => SubtitleStudioDialog(
+        tracks: _media3SubtitleTracks,
+        displayNames: names,
+        selectedTrackId: _selectedMedia3SubtitleTrackId,
+        bridgeError: _media3SubtitleBridgeError,
+        hasExternal: _media3SubtitleName != null,
+        subtitlesEnabled: _media3SubtitlesEnabled,
       ),
     );
     _modalActive = false;

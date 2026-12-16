@@ -35,6 +35,7 @@ import 'package:iptv_player/features/player/control_key_activity.dart';
 import 'package:iptv_player/features/common/cinema.dart';
 import 'package:iptv_player/features/discover/discover_page.dart';
 import 'package:iptv_player/features/player/remote_timeline.dart';
+import 'package:iptv_player/features/player/subtitle_studio_dialog.dart';
 import 'package:iptv_player/features/player/seek_action_button.dart';
 import 'package:iptv_player/features/player/subtitle_caption.dart';
 import 'package:iptv_player/features/player/subtitle_style_dialog.dart';
@@ -1193,6 +1194,66 @@ not a cue
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pump();
     expect(taps, 1);
+  });
+
+  testWidgets('subtitle studio returns real track selection and off commands',
+      (tester) async {
+    const tracks = [
+      Media3SubtitleTrack(
+          groupIndex: 0,
+          trackIndex: 0,
+          label: 'Türkçe',
+          language: 'tr',
+          mimeType: 'text/vtt',
+          selected: false),
+      Media3SubtitleTrack(
+          groupIndex: 1,
+          trackIndex: 0,
+          label: 'English',
+          language: 'en',
+          mimeType: 'application/x-subrip',
+          selected: true),
+    ];
+    final names = media3SubtitleTrackDisplayNames(tracks);
+    Future<String?> open(WidgetTester t, {bool external = false}) async {
+      String? result;
+      await t.pumpWidget(MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () async => result = await showDialog<String>(
+              context: context,
+              builder: (_) => SubtitleStudioDialog(
+                tracks: tracks,
+                displayNames: names,
+                selectedTrackId: tracks[1].id,
+                bridgeError: null,
+                hasExternal: external,
+                subtitlesEnabled: true,
+              ),
+            ),
+            child: const Text('open'),
+          ),
+        ),
+      ));
+      await t.tap(find.text('open'));
+      await t.pumpAndSettle();
+      return result;
+    }
+
+    await open(tester);
+    expect(find.text('text/vtt'), findsOneWidget);
+    expect(find.text('Harici altyazıyı kaldır'), findsNothing);
+    await tester.tap(find.text('text/vtt'));
+    await tester.pumpAndSettle();
+
+    await open(tester);
+    await tester.tap(find.text('Gömülü/HLS altyazıyı kapat'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SubtitleStudioDialog), findsNothing);
+
+    await open(tester, external: true);
+    expect(find.text('Harici altyazıyı kaldır'), findsOneWidget);
+    expect(find.text('Altyazı görünümü…'), findsOneWidget);
   });
 
   testWidgets('focused timeline: arrows adjust, OK applies once, Back cancels',
