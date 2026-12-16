@@ -541,15 +541,21 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
       operation: () async {
         if (!isCurrent()) return;
         if (requestedEngine && controller != null) {
-          final target = await seekMedia3Relative(
-            controller: controller,
-            pendingTarget: () => _pendingSeekTarget,
-            delta: delta,
-            isCurrent: isCurrent,
-            onTarget: _setPendingSeekTarget,
-            onFailed: _revertPendingSeekTarget,
-            refreshDuration: () => _refreshSeekableDuration(controller),
-          );
+          Duration? target;
+          try {
+            target = await seekMedia3Relative(
+              controller: controller,
+              pendingTarget: () => _pendingSeekTarget,
+              delta: delta,
+              isCurrent: isCurrent,
+              onTarget: _setPendingSeekTarget,
+              onFailed: _revertPendingSeekTarget,
+              refreshDuration: () => _refreshSeekableDuration(controller),
+            );
+          } catch (_) {
+            // Pending target was already reverted by onFailed.
+            return;
+          }
           if (target == null && isCurrent()) _notifyUnknownDuration();
           if (target != null && isCurrent()) _resumeGuard.release();
           return;
@@ -1710,6 +1716,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
             build(value.position, _media3SeekableDuration ?? Duration.zero),
       );
     }
+    if (_usingMedia3) return build(Duration.zero, Duration.zero);
     return StreamBuilder<Duration>(
       stream: ps.player.stream.position,
       initialData: ps.player.state.position,
