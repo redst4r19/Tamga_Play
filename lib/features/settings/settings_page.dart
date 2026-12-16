@@ -11,6 +11,7 @@ import '../../core/playback_engine.dart';
 import '../../core/tamga_themes.dart';
 import '../player/player_service.dart';
 import '../../core/providers.dart';
+import '../common/cinema.dart';
 import '../common/pin_dialog.dart';
 import '../common/widgets.dart';
 import 'backup_service.dart';
@@ -58,9 +59,15 @@ class _State extends ConsumerState<SettingsPage> {
     final s = ref.read(settingsProvider);
     final pin = ref.read(pinProvider);
     return Scaffold(
+      extendBodyBehindAppBar: true,
       appBar: AppBar(title: const Text('Ayarlar')),
-      body: ListView(children: [
-          const ListTile(title: Text('Görünüm')),
+      body: CinemaBackdrop(
+       child: SafeArea(
+        child: Center(
+         child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 900),
+          child: ListView(children: [
+          const CinemaSectionTitle('Görünüm'),
           ListTile(
             leading: const Icon(Icons.palette_outlined),
             title: const Text('Tema seçimi'),
@@ -95,7 +102,7 @@ class _State extends ConsumerState<SettingsPage> {
             },
           ),
           const Divider(),
-        const ListTile(title: Text('Oynatma')),
+        const CinemaSectionTitle('Oynatma'),
           ListTile(
             leading: const Icon(Icons.settings_input_component_outlined),
             title: const Text('Oynatma motoru'),
@@ -161,7 +168,7 @@ class _State extends ConsumerState<SettingsPage> {
           onChanged: (v) => setState(() => s.lowMemorySync = v),
         ),
         const Divider(),
-        const ListTile(title: Text('Ebeveyn kontrolü')),
+        const CinemaSectionTitle('Ebeveyn kontrolü'),
         ListTile(
           leading: const Icon(Icons.lock_outline),
           title: Text(pin.isSet ? 'PIN\'i değiştir' : 'PIN belirle'),
@@ -184,7 +191,7 @@ class _State extends ConsumerState<SettingsPage> {
             },
           ),
         const Divider(),
-        const ListTile(title: Text('Yedekleme')),
+        const CinemaSectionTitle('Yedekleme'),
         ListTile(
           leading: const Icon(Icons.upload_file),
           title: const Text('Ayarları yedekle (JSON)'),
@@ -197,6 +204,10 @@ class _State extends ConsumerState<SettingsPage> {
           onTap: _import,
         ),
       ]),
+         ),
+        ),
+       ),
+      ),
     );
   }
 }

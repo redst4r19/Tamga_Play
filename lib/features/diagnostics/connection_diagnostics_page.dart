@@ -1,3 +1,4 @@
+import '../common/cinema.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -281,8 +282,9 @@ class _ConnectionDiagnosticsPageState extends State<ConnectionDiagnosticsPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
+        extendBodyBehindAppBar: true,
         appBar: AppBar(title: const Text('Bağlantı tanılama')),
-        body: ListView(
+        body: CinemaBackdrop(child: SafeArea(child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
             Text(
@@ -291,7 +293,7 @@ class _ConnectionDiagnosticsPageState extends State<ConnectionDiagnosticsPage> {
             ),
             const SizedBox(height: 12),
             for (final result in _results.entries)
-              ListTile(
+              Card(child: ListTile(
                 leading: Icon(switch (result.key) {
                   'DNS çözümlemesi' => Icons.dns,
                   'HTTP/TLS' => Icons.cloud_outlined,
@@ -300,7 +302,7 @@ class _ConnectionDiagnosticsPageState extends State<ConnectionDiagnosticsPage> {
                 }),
                 title: Text(result.key),
                 subtitle: Text(result.value),
-              ),
+              )),
             const SizedBox(height: 12),
             FilledButton.icon(
               onPressed: _running ? (_cancelling ? null : _cancel) : _run,
@@ -312,6 +314,6 @@ class _ConnectionDiagnosticsPageState extends State<ConnectionDiagnosticsPage> {
                       : 'Denetimi başlat'),
             ),
           ],
-        ),
+        ))),
       );
 }

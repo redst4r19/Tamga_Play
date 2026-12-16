@@ -1,3 +1,4 @@
+import '../common/cinema.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -136,7 +137,9 @@ class _State extends ConsumerState<DetailPage> {
     final watched = entry.seriesKey != null && entry.episodeId != null
         ? repo.isEpisodeWatched(item.serverId, entry.seriesKey!, entry.episodeId!)
         : false;
-    return ListTile(
+    return Card(
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      child: ListTile(
       leading: watched
           ? const Icon(Icons.check_circle, color: Colors.green)
           : Text('${e.number}', style: Theme.of(context).textTheme.titleMedium),
@@ -152,7 +155,7 @@ class _State extends ConsumerState<DetailPage> {
             ),
       trailing: const Icon(Icons.play_arrow),
       onTap: () => _play(ListQueue(entries), idx),
-    );
+    ));
   }
 
   Widget _seasonSelector(List<int> seasons) {
@@ -242,8 +245,9 @@ class _State extends ConsumerState<DetailPage> {
 
     if (_isSeries && MediaQuery.sizeOf(context).width >= 900) {
       return Scaffold(
+        extendBodyBehindAppBar: true,
         appBar: AppBar(title: Text(parseSeriesIdentity(item.name)?.title ?? item.name)),
-        body: Row(
+        body: CinemaBackdrop(child: SafeArea(child: Row(
           children: [
             SizedBox(
               width: (MediaQuery.sizeOf(context).width * 0.36)
@@ -267,12 +271,12 @@ class _State extends ConsumerState<DetailPage> {
               ),
             ),
           ],
-        ),
+        ))),
       );
     }
 
     return Scaffold(
-      body: CustomScrollView(slivers: [
+      body: CinemaBackdrop(child: CustomScrollView(slivers: [
         SliverAppBar(
           pinned: true,
           expandedHeight: 220,
@@ -285,7 +289,7 @@ class _State extends ConsumerState<DetailPage> {
                   gradient: LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
-                    colors: [Colors.transparent, Colors.black87],
+                    colors: [Colors.transparent, Colors.black54],
                   ),
                 ),
               ),
@@ -346,7 +350,7 @@ class _State extends ConsumerState<DetailPage> {
             itemCount: inSeason.length,
             itemBuilder: (c, k) => _episodeTile(inSeason[k]),
           ),
-      ]),
+      ])),
     );
   }
 }

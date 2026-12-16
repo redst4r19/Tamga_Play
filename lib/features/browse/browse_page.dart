@@ -676,9 +676,20 @@ class _State extends ConsumerState<BrowsePage> {
               ),
             ]),
           ),
-          Padding(
-            padding: const EdgeInsets.all(4),
-            child: Text(section == Section.series ? (parseSeriesIdentity(it.name)?.title ?? it.name) : it.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
+          Container(
+            padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
+            color: Theme.of(context).colorScheme.surface.withValues(alpha: .92),
+            child: Text(
+              section == Section.series
+                  ? (parseSeriesIdentity(it.name)?.title ?? it.name)
+                  : it.name,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context)
+                  .textTheme
+                  .bodyMedium
+                  ?.copyWith(fontWeight: FontWeight.w600),
+            ),
           ),
         ]),
       ),

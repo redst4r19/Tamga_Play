@@ -62,6 +62,16 @@ ThemeData tamgaTheme(int index) {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       ),
     ),
+    listTileTheme: ListTileThemeData(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      selectedTileColor: p.accent.withValues(alpha: .16),
+      iconColor: p.accent,
+      titleTextStyle: TextStyle(
+        fontSize: 16,
+        fontWeight: FontWeight.w600,
+        color: p.light ? const Color(0xFF0F172A) : Colors.white,
+      ),
+    ),
     inputDecorationTheme: InputDecorationTheme(
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
     ),
