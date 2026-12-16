@@ -78,6 +78,8 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
   final _backKeyLatch = BackKeyLatch();
   final _deferredResume = DeferredResume();
   final _resumeGuard = ResumeProgressGuard();
+  final _scrub = TimelineScrub();
+  int _scrubRepeats = 0;
   final _seekQueue = SerialSeekQueue();
   final _seekabilityProbes =
       SeekableDurationProbeRegistry<media3.VideoPlayerController>();
@@ -477,9 +479,16 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
     if (!_openEpoch.isCurrent(openEpoch)) return;
     _setPendingSeekTarget(target);
     if (_usingMedia3) {
-      await controller?.seekTo(target);
+      if (controller == null) return;
+      await controller.seekTo(target);
+      if (!mounted ||
+          !identical(_media3, controller) ||
+          !_openEpoch.isCurrent(openEpoch)) {
+        return;
+      }
     } else {
       await ps.player.seek(target);
+      if (!mounted || !_openEpoch.isCurrent(openEpoch)) return;
     }
     _resumeGuard.release();
   }
@@ -676,7 +685,11 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
           return;
         }
         await controller.seekTo(target);
-        _resumeGuard.release();
+        if (mounted &&
+            _openEpoch.isCurrent(epoch) &&
+            identical(_media3, controller)) {
+          _resumeGuard.release();
+        }
       });
     } finally {
       if (identical(_resumeSeekController, controller)) {
@@ -772,6 +785,11 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
 
     if (isBack) {
       if (!_backKeyLatch.acceptDown()) return KeyEventResult.handled;
+      if (_scrub.isActive) {
+        setState(_scrub.cancel);
+        _poke();
+        return KeyEventResult.handled;
+      }
       if (controls) {
         _dismissControls();
       } else {
@@ -779,6 +797,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
       }
       return KeyEventResult.handled;
     }
+    if (_scrub.isActive) return _onScrubKey(e, k);
     if (!_focus.hasPrimaryFocus) return KeyEventResult.ignored;
     if (e is KeyRepeatEvent) {
       _poke();
@@ -827,6 +846,49 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
     }
     _poke();
     return KeyEventResult.handled;
+  }
+
+  KeyEventResult _onScrubKey(KeyEvent e, LogicalKeyboardKey k) {
+    final repeating = e is KeyRepeatEvent;
+    final left = k == LogicalKeyboardKey.arrowLeft ||
+        k == LogicalKeyboardKey.mediaRewind;
+    final right = k == LogicalKeyboardKey.arrowRight ||
+        k == LogicalKeyboardKey.mediaFastForward;
+    if (left || right) {
+      _scrubRepeats = repeating ? _scrubRepeats + 1 : 0;
+      setState(() => _scrub.adjust(left ? -1 : 1, repeatCount: _scrubRepeats));
+      _poke();
+      return KeyEventResult.handled;
+    }
+    final confirm = k == LogicalKeyboardKey.enter ||
+        k == LogicalKeyboardKey.select ||
+        k == LogicalKeyboardKey.numpadEnter;
+    if (confirm && !repeating) {
+      final target = _scrub.commit();
+      setState(() {});
+      if (target != null) unawaited(_seek(target));
+      _poke();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.handled;
+  }
+
+  void _toggleScrub() {
+    if (_scrub.isActive) {
+      setState(_scrub.cancel);
+      return;
+    }
+    final duration = _seekDuration;
+    final started =
+        _scrub.begin(position: _position, duration: duration);
+    if (!started) {
+      _notifyUnknownDuration();
+      return;
+    }
+    _scrubRepeats = 0;
+    setState(() {});
+    _focus.requestFocus();
+    _poke();
   }
 
   // ───────────── Video + en-boy oranı ─────────────
@@ -1183,6 +1245,78 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _showSubtitleStudio() async {
+    _hide.cancel();
+    _modalActive = true;
+    final names = media3SubtitleTrackDisplayNames(_media3SubtitleTracks);
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Altyazı Stüdyosu'),
+        children: [
+          if (_media3SubtitleTracks.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+              child: Text(
+                _media3SubtitleBridgeError ??
+                    'Bu akışta seçilebilir yazı altyazısı bulunamadı. '
+                        'Görüntü tabanlı (bitmap) parçalar bu oynatıcıda listelenmez.',
+              ),
+            ),
+          for (final track in _media3SubtitleTracks)
+            ListTile(
+              autofocus: track.id == _selectedMedia3SubtitleTrackId,
+              leading: Icon(_selectedMedia3SubtitleTrackId == track.id
+                  ? Icons.radio_button_checked
+                  : Icons.radio_button_unchecked),
+              title: Text(names[track.id] ?? track.displayName),
+              subtitle: Text(track.mimeType),
+              onTap: () => Navigator.pop(context, 'track:${track.id}'),
+            ),
+          ListTile(
+            leading: const Icon(Icons.subtitles_off_outlined),
+            title: const Text('Gömülü/HLS altyazıyı kapat'),
+            onTap: () => Navigator.pop(context, 'disableNative'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.refresh),
+            title: const Text('Altyazı parçalarını yenile'),
+            onTap: () => Navigator.pop(context, 'refreshTracks'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.file_open_outlined),
+            title: const Text('Harici SRT/VTT yükle…'),
+            onTap: () => Navigator.pop(context, 'file'),
+          ),
+          if (_media3SubtitleName != null || _selectedMedia3SubtitleTrackId != null)
+            ListTile(
+              leading: Icon(_media3SubtitlesEnabled
+                  ? Icons.visibility_off_outlined
+                  : Icons.visibility_outlined),
+              title: Text(_media3SubtitlesEnabled
+                  ? 'Altyazıyı gizle'
+                  : 'Altyazıyı göster'),
+              onTap: () => Navigator.pop(context, 'toggle'),
+            ),
+          if (_media3SubtitleName != null)
+            ListTile(
+              leading: const Icon(Icons.delete_outline),
+              title: const Text('Harici altyazıyı kaldır'),
+              onTap: () => Navigator.pop(context, 'clear'),
+            ),
+          ListTile(
+            leading: const Icon(Icons.format_size),
+            title: const Text('Altyazı görünümü…'),
+            onTap: () => Navigator.pop(context, 'style'),
+          ),
+        ],
+      ),
+    );
+    _modalActive = false;
+    if (choice != null && mounted) await _onMedia3SubMenu(choice);
+    if (mounted) _poke();
+  }
+
   Future<void> _showDiagnostics() async {
     _hide.cancel();
     _modalActive = true;
@@ -1337,6 +1471,17 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
                 canSeek: _usingMedia3 ? _media3SeekableDuration != null : null,
                 onPressed: () => _seekBy(const Duration(seconds: -10)),
               ),
+            if (!entry.live)
+              IconButton(
+                tooltip: _scrub.isActive
+                    ? 'Zaman hedefini iptal et'
+                    : 'Zaman çizelgesini ayarla',
+                icon: Icon(
+                  _scrub.isActive ? Icons.close : Icons.linear_scale,
+                  color: Colors.white,
+                ),
+                onPressed: _toggleScrub,
+              ),
             IconButton(
               tooltip: 'Sesi azalt',
               icon: const Icon(Icons.volume_down),
@@ -1405,6 +1550,12 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
                   PopupMenuItem(value: track, child: Text(_trackName(track))),
               ], ps.player.setAudioTrack),
             if (_usingMedia3)
+              IconButton(
+                tooltip: 'Altyazı Stüdyosu',
+                icon: const Icon(Icons.subtitles_outlined, color: Colors.white),
+                onPressed: _showSubtitleStudio,
+              ),
+            if (false)
               _menu<String>(
                 Icons.subtitles_outlined,
                 'Altyazı',
@@ -1555,6 +1706,11 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
                     ),
                   ]),
                 ),
+                if (!entry.live && _scrub.isActive)
+                  const Text(
+                    'Hedef ayarlanıyor: ◀ ▶ değiştir • OK uygula • Geri iptal',
+                    style: TextStyle(color: Colors.amberAccent, fontSize: 12),
+                  ),
                 if (!entry.live) SizedBox(height: 34, child: _seekBar()),
                 if (entry.live) const SizedBox(height: 8),
                 SizedBox(height: 46, child: actionRow()),
@@ -1567,12 +1723,15 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
   }
 
   Widget _seekBar() {
-    Widget build(Duration pos, Duration dur) {
+    Widget build(Duration livePos, Duration dur) {
+      final pos = _scrub.target ?? livePos;
       final maxMs = dur.inMilliseconds <= 0 ? 1 : dur.inMilliseconds;
       return Row(children: [
         const SizedBox(width: 12),
         Text(dur > Duration.zero ? fmtDuration(pos) : 'Bilinmiyor',
-            style: const TextStyle(color: Colors.white)),
+            style: TextStyle(
+                color: _scrub.isActive ? Colors.amberAccent : Colors.white,
+                fontWeight: _scrub.isActive ? FontWeight.bold : null)),
         Expanded(
           child: Slider(
             value: pos.inMilliseconds.clamp(0, maxMs).toDouble(),

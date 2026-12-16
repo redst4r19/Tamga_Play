@@ -1078,13 +1078,13 @@ not a cue
     expect(full, contains('video/hevc / hvc1.1.6.L93'));
     expect(full, contains('c2.test.hevc'));
     expect(full, contains('1920 × 1080'));
-    expect(full, contains('Flutter yüzeyi yönetiyor'));
+    expect(full, contains('Yüzey üreticisi işliyor'));
     final empty = Media3VideoDiagnostics.fromMap({
       'videoPixelRatio': 0.0,
       'codecs': ' ',
     }).lines().join('\n');
     expect(empty, contains('Çözücü: Bilinmiyor'));
-    expect(empty, contains('Yüzey kırpma/döndürme: Bilinmiyor'));
+    expect(empty, contains('Yüzey üreticisi kırpma/döndürme: Bilinmiyor'));
     expect(empty, contains('Çözücü çıkışı/kırpma: Bilinmiyor'));
     expect(empty, isNot(contains('http')));
   });
@@ -1116,6 +1116,40 @@ not a cue
     } finally {
       appDb.dispose();
     }
+  });
+
+  test('timeline scrub adjusts target without seeking until committed', () {
+    final scrub = TimelineScrub();
+    expect(
+        scrub.begin(
+            position: const Duration(seconds: 50), duration: Duration.zero),
+        isFalse);
+    expect(scrub.isActive, isFalse);
+    expect(
+        scrub.begin(
+            position: const Duration(seconds: 50),
+            duration: const Duration(seconds: 100)),
+        isTrue);
+    expect(scrub.adjust(1), const Duration(seconds: 60));
+    expect(scrub.adjust(1, repeatCount: 3), const Duration(seconds: 90));
+    expect(scrub.adjust(1, repeatCount: 12), const Duration(seconds: 100));
+    expect(scrub.adjust(-1), const Duration(seconds: 90));
+    expect(scrub.commit(), const Duration(seconds: 90));
+    expect(scrub.isActive, isFalse);
+
+    scrub.begin(
+        position: const Duration(seconds: 10),
+        duration: const Duration(seconds: 100));
+    scrub.adjust(1);
+    scrub.cancel();
+    expect(scrub.commit(), isNull);
+
+    scrub.begin(
+        position: const Duration(seconds: 10),
+        duration: const Duration(seconds: 100));
+    scrub.adjust(1);
+    scrub.adjust(-1);
+    expect(scrub.commit(), isNull); // unchanged: no needless seek
   });
 
   test('unapplied resume does not overwrite saved progress in SQLite', () {

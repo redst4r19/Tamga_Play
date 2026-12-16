@@ -72,7 +72,7 @@ class Media3VideoDiagnostics {
       'Video boyutu: ${size(videoWidth, videoHeight)} • PAR ${v(videoPixelRatio?.toStringAsFixed(3))}',
       'Döndürme: biçim ${v(formatRotation)}° • uygulanmamış ${v(unappliedRotation)}°',
       'Kare hızı: ${v(frameRate?.toStringAsFixed(2))}',
-      'Yüzey kırpma/döndürme: ${surfaceHandlesCropAndRotation == null ? 'Bilinmiyor' : (surfaceHandlesCropAndRotation! ? 'Flutter yüzeyi yönetiyor' : 'Oynatıcı yönetiyor')}',
+      'Yüzey üreticisi kırpma/döndürme: ${surfaceHandlesCropAndRotation == null ? 'Bilinmiyor' : (surfaceHandlesCropAndRotation! ? 'Yüzey üreticisi işliyor' : 'Yüzey üreticisi işlemiyor')}',
       'Çözücü çıkışı/kırpma: Bilinmiyor (köprü sunmuyor)',
     ];
   }

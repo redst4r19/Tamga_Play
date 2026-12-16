@@ -58,3 +58,47 @@ class PlaybackEpoch {
 
   bool isCurrent(int epoch) => epoch == _value;
 }
+
+/// Remote-control timeline adjustment: left/right move a target only, OK
+/// applies it as one seek, Back cancels without seeking.
+class TimelineScrub {
+  Duration? _start;
+  Duration? _target;
+  Duration _duration = Duration.zero;
+
+  bool get isActive => _target != null;
+
+  Duration? get target => _target;
+
+  bool begin({required Duration position, required Duration duration}) {
+    final clamped = clampSeekPosition(position, duration);
+    if (clamped == null) return false;
+    _start = clamped;
+    _target = clamped;
+    _duration = duration;
+    return true;
+  }
+
+  /// Held repeats grow the step so long jumps stay cheap and no seek is made.
+  Duration adjust(int direction, {int repeatCount = 0}) {
+    final seconds = repeatCount >= 10 ? 60 : (repeatCount >= 3 ? 30 : 10);
+    final next = clampSeekPosition(
+      (_target ?? Duration.zero) + Duration(seconds: seconds * direction),
+      _duration,
+    );
+    return _target = next ?? _target ?? Duration.zero;
+  }
+
+  /// Returns the position to seek to, or null when nothing changed.
+  Duration? commit() {
+    final target = _target;
+    final changed = target != null && target != _start;
+    cancel();
+    return changed ? target : null;
+  }
+
+  void cancel() {
+    _start = null;
+    _target = null;
+  }
+}
