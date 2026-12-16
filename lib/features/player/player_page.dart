@@ -328,6 +328,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
     _stopSeekableDurationPolling();
     final controller = _media3;
     _media3 = null;
+    _userSeekGeneration++;
     _media3SeekableDuration = null;
     _lastSeekabilityProbeAt = null;
     _media3AudioTracks = [];
@@ -426,11 +427,30 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _seek(
+  int _userSeekGeneration = 0;
+
+  Future<void> _seek(Duration position) {
+    _userSeekGeneration++;
+    final controller = _media3;
+    final engine = _usingMedia3;
+    return runUserSeek(
+      queue: _seekQueue,
+      cancelDeferredResume: _cancelDeferredResume,
+      operation: () async {
+        if (!mounted ||
+            _usingMedia3 != engine ||
+            !identical(_media3, controller)) {
+          return;
+        }
+        await _seekNow(position);
+      },
+    );
+  }
+
+  Future<void> _seekNow(
     Duration position, {
     bool refreshSeekability = true,
   }) async {
-    _cancelDeferredResume();
     final controller = _media3;
     if (_usingMedia3 && controller != null && refreshSeekability) {
       await _refreshSeekableDuration(controller);
@@ -450,6 +470,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
   }
 
   Future<void> _seekBy(Duration delta) {
+    _userSeekGeneration++;
     final controller = _media3;
     final requestedIndex = index;
     final requestedEngine = _usingMedia3;
@@ -487,7 +508,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
           _notifyUnknownDuration();
           return;
         }
-        await _seek(target, refreshSeekability: false);
+        await _seekNow(target, refreshSeekability: false);
       },
     );
   }
@@ -625,8 +646,16 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
     Duration target,
   ) async {
     _resumeSeekController = controller;
+    final generation = _userSeekGeneration;
     try {
-      await controller.seekTo(target);
+      await _seekQueue.run(() async {
+        if (!mounted ||
+            generation != _userSeekGeneration ||
+            !identical(_media3, controller)) {
+          return;
+        }
+        await controller.seekTo(target);
+      });
     } finally {
       if (identical(_resumeSeekController, controller)) {
         _resumeSeekController = null;
