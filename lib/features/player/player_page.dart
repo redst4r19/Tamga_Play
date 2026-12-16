@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -41,8 +42,17 @@ import 'package:video_player/video_player.dart' as media3;
 /// • ↑/↓ = kanal değiştir (canlı) veya ses (film) • PageUp/PageDown, CH+/CH- = kanal/bölüm
 /// • M = sessiz • Esc/Geri = çık
 class PlayerPage extends ConsumerStatefulWidget {
-  const PlayerPage({super.key, required this.queue, required this.index, this.start});
+  const PlayerPage({
+    super.key,
+    required this.queue,
+    required this.index,
+    this.start,
+    @visibleForTesting this.debugEngine,
+    @visibleForTesting this.debugAndroidTv,
+  });
   final PlayQueue queue;
+  final PlaybackEngine? debugEngine;
+  final bool? debugAndroidTv;
   final int index;
   final Duration? start;
   @override
@@ -126,7 +136,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     if (_mobile) SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-    WakelockPlus.enable();
+    unawaited(WakelockPlus.enable().catchError((Object _) {}));
     final settings = ref.read(settingsProvider);
     _enginePreference = settings.playbackEngine;
     _engine = PlaybackEngine.libmpv;
@@ -153,13 +163,14 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
   }
 
   Future<void> _boot() async {
-    _androidTv = await isAndroidTvDevice();
+    _androidTv = widget.debugAndroidTv ?? await isAndroidTvDevice();
     _enginePreference = ref.read(settingsProvider).playbackEngineFor(_engineScope);
-    _engine = choosePlaybackEngine(
-      preference: _enginePreference,
-      isAndroid: Platform.isAndroid,
-      isAndroidTv: _androidTv,
-    );
+    _engine = widget.debugEngine ??
+        choosePlaybackEngine(
+          preference: _enginePreference,
+          isAndroid: Platform.isAndroid,
+          isAndroidTv: _androidTv,
+        );
     if (_usingMedia3) {
       try {
         await _openMedia3(entry, widget.start);
@@ -1761,7 +1772,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
     _firstControlFocus.dispose();
     unawaited(_disposeMedia3());
     ps.dispose();
-    WakelockPlus.disable();
+    unawaited(WakelockPlus.disable().catchError((Object _) {}));
     if (_mobile) SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     super.dispose();
   }

@@ -27,9 +27,11 @@ class PlayerService {
   final VideoDecoderMode videoDecoder;
   QualityProfile quality;
 
-  final Player player = Player(
-    configuration: PlayerConfiguration(bufferSize: 32 * 1024 * 1024),
-  );
+  // Created on first use so Media3-only sessions never load libmpv.
+  Player? _player;
+  Player get player => _player ??= Player(
+        configuration: PlayerConfiguration(bufferSize: 32 * 1024 * 1024),
+      );
   late final VideoController controller = VideoController(
     player,
     configuration: VideoControllerConfiguration(enableHardwareAcceleration: true),
@@ -196,6 +198,6 @@ class PlayerService {
     for (final s in _subs) {
       await s.cancel();
     }
-    await player.dispose();
+    await _player?.dispose();
   }
 }

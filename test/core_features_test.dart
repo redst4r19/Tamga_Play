@@ -34,6 +34,9 @@ import 'package:iptv_player/features/browse/live_preview_layout.dart';
 import 'package:iptv_player/features/player/control_key_activity.dart';
 import 'package:iptv_player/features/common/cinema.dart';
 import 'package:iptv_player/features/discover/discover_page.dart';
+import 'package:iptv_player/core/providers.dart';
+import 'package:iptv_player/features/player/play_queue.dart';
+import 'package:iptv_player/features/player/player_page.dart';
 import 'package:iptv_player/features/player/remote_timeline.dart';
 import 'package:iptv_player/features/player/subtitle_studio_dialog.dart';
 import 'package:iptv_player/features/player/seek_action_button.dart';
@@ -242,6 +245,73 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     expect(find.byType(SubtitleStyleDialog), findsNothing);
+  });
+
+  testWidgets('PlayerPage: failed seek reverts pending target and Back unwinds',
+      (tester) async {
+    final db = AppDb.openAt(':memory:');
+    addTearDown(db.dispose);
+    final previousPlatform = video_platform.VideoPlayerPlatform.instance;
+    final platform = _SeekTestVideoPlayerPlatform()
+      ..duration = const Duration(seconds: 90)
+      ..failSeeks = true;
+    video_platform.VideoPlayerPlatform.instance = platform;
+    addTearDown(() => video_platform.VideoPlayerPlatform.instance = previousPlatform);
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const channel = MethodChannel('com.tamga.play/media3_playback');
+    messenger.setMockMethodCallHandler(channel, (call) async => 90000);
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    await tester.pumpWidget(ProviderScope(
+      overrides: [dbProvider.overrideWithValue(db)],
+      child: MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(
+                builder: (_) => const PlayerPage(
+                  queue: ListQueue([
+                    PlayEntry(title: 'Film', url: 'https://example.test/v.mp4'),
+                  ]),
+                  index: 0,
+                  debugEngine: PlaybackEngine.media3,
+                  debugAndroidTv: false,
+                ),
+              ),
+            ),
+            child: const Text('Open'),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('Open'));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.byType(PlayerPage), findsOneWidget);
+
+    // First Back hides the controls and keeps the player open.
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byType(PlayerPage), findsOneWidget);
+
+    // A failed seek must not leave a phantom pending target behind.
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(platform.seekTargets, isEmpty);
+    platform.failSeeks = false;
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(platform.seekTargets, [const Duration(seconds: 10)]);
+
+    // Second Back leaves the player.
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.byType(PlayerPage), findsNothing);
   });
 
   testWidgets('Media3 seek buttons follow duration changes', (tester) async {
@@ -2002,6 +2072,10 @@ not a cue
 class _SeekTestVideoPlayerPlatform extends video_platform.VideoPlayerPlatform {
   final seekTargets = <Duration>[];
   bool failSeeks = false;
+  Duration duration = Duration.zero;
+
+  @override
+  Widget buildView(int playerId) => const SizedBox.expand();
 
   @override
   Future<void> init() async {}
@@ -2016,7 +2090,7 @@ class _SeekTestVideoPlayerPlatform extends video_platform.VideoPlayerPlatform {
   Stream<video_platform.VideoEvent> videoEventsFor(int playerId) =>
       Stream.value(video_platform.VideoEvent(
         eventType: video_platform.VideoEventType.initialized,
-        duration: Duration.zero,
+        duration: duration,
         size: const Size(1920, 1080),
       ));
 
