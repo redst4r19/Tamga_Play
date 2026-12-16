@@ -264,7 +264,10 @@ void main() {
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
 
     await tester.pumpWidget(ProviderScope(
-      overrides: [dbProvider.overrideWithValue(db)],
+      overrides: [
+        repoProvider.overrideWithValue(ContentRepo(db)),
+        settingsProvider.overrideWithValue(SettingsStore(db)),
+      ],
       child: MaterialApp(
         home: Builder(
           builder: (context) => TextButton(
