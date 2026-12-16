@@ -309,7 +309,10 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     expect(platform.seekTargets, [const Duration(seconds: 10)]);
 
-    // Second Back leaves the player.
+    // Seeking re-shows the controls: Back hides them first, then leaves.
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byType(PlayerPage), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     for (var i = 0; i < 10; i++) {
       await tester.pump(const Duration(milliseconds: 100));
