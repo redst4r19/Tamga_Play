@@ -363,38 +363,33 @@ void main() {
       LogicalKeyboardKey.escape,
       LogicalKeyboardKey.goBack,
     ]) {
-      expect(
-        guard.handle(KeyDownEvent(
-          physicalKey: physicalKey,
-          logicalKey: key,
-          timeStamp: timeStamp,
-        )),
-        isFalse,
+      final initialDown = KeyDownEvent(
+        physicalKey: physicalKey,
+        logicalKey: key,
+        timeStamp: timeStamp,
       );
-      expect(
-        guard.handle(KeyDownEvent(
-          physicalKey: physicalKey,
-          logicalKey: key,
-          timeStamp: timeStamp,
-        )),
-        isTrue,
+      expect(guard.handle(FocusNode(), initialDown), KeyEventResult.ignored);
+
+      final repeatedDown = KeyDownEvent(
+        physicalKey: physicalKey,
+        logicalKey: key,
+        timeStamp: timeStamp,
       );
-      expect(
-        guard.handle(KeyRepeatEvent(
-          physicalKey: physicalKey,
-          logicalKey: key,
-          timeStamp: timeStamp,
-        )),
-        isTrue,
+      expect(guard.handle(FocusNode(), repeatedDown), KeyEventResult.handled);
+
+      final repeat = KeyRepeatEvent(
+        physicalKey: physicalKey,
+        logicalKey: key,
+        timeStamp: timeStamp,
       );
-      expect(
-        guard.handle(KeyUpEvent(
-          physicalKey: physicalKey,
-          logicalKey: key,
-          timeStamp: timeStamp,
-        )),
-        isFalse,
+      expect(guard.handle(FocusNode(), repeat), KeyEventResult.handled);
+
+      final up = KeyUpEvent(
+        physicalKey: physicalKey,
+        logicalKey: key,
+        timeStamp: timeStamp,
       );
+      expect(guard.handle(FocusNode(), up), KeyEventResult.ignored);
     }
   });
 
@@ -427,12 +422,13 @@ void main() {
           ),
         );
 
-    await tester.pumpWidget(BackKeyRepeatScope(
-      child: MaterialApp(
+    await tester.pumpWidget(
+      MaterialApp(
         navigatorKey: navigatorKey,
+        builder: (context, child) => BackKeyRepeatScope(child: child!),
         home: page(root: true),
       ),
-    ));
+    );
     for (final backKey in const [
       LogicalKeyboardKey.escape,
       LogicalKeyboardKey.goBack,

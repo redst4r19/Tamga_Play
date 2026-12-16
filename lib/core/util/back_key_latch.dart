@@ -18,20 +18,21 @@ class BackKeyLatch {
 class BackKeyRepeatGuard {
   bool _pressed = false;
 
-  bool handle(KeyEvent event) {
+  KeyEventResult handle(FocusNode _, KeyEvent event) {
     final isBack = event.logicalKey == LogicalKeyboardKey.escape ||
         event.logicalKey == LogicalKeyboardKey.goBack;
-    if (!isBack) return false;
+    if (!isBack) return KeyEventResult.ignored;
     if (event is KeyUpEvent) {
       _pressed = false;
-      return false;
+      return KeyEventResult.ignored;
     }
     if (event is KeyDownEvent) {
-      if (_pressed) return true;
+      if (_pressed) return KeyEventResult.handled;
       _pressed = true;
-      return false;
+      return KeyEventResult.ignored;
     }
-    return event is KeyRepeatEvent && _pressed;
+    if (event is KeyRepeatEvent && _pressed) return KeyEventResult.handled;
+    return KeyEventResult.ignored;
   }
 }
 
@@ -50,12 +51,12 @@ class _BackKeyRepeatScopeState extends State<BackKeyRepeatScope> {
   @override
   void initState() {
     super.initState();
-    HardwareKeyboard.instance.addHandler(_guard.handle);
+    FocusManager.instance.addEarlyKeyEventHandler(_guard.handle);
   }
 
   @override
   void dispose() {
-    HardwareKeyboard.instance.removeHandler(_guard.handle);
+    FocusManager.instance.removeEarlyKeyEventHandler(_guard.handle);
     super.dispose();
   }
 
