@@ -4,12 +4,13 @@ Tamga Play is a Flutter IPTV player for Android phones and Android TV. The V1.5.
 
 ## V1.5.2 changes
 
-- Media3 subtitle discovery, text cue rendering, track selection, disable, and Turkish preference are bridged to the existing ExoPlayer instance. Embedded/HLS text tracks are supported where Media3 exposes them; bitmap-only formats are not rendered. External SRT/WebVTT styling remains available.
+- Media3 subtitle discovery, text cue rendering, manual track selection, and disable are bridged to the existing ExoPlayer instance. The currently selected track is listed first; no language preference is forced. Embedded/HLS text tracks are supported where Media3 exposes them; bitmap-only formats are not rendered. External SRT/WebVTT styling remains available.
 - The Android TV live preview displays the selected channel logo and available current/next EPG data without inventing stream statistics. One Media3 controller is retained across preview/full screen and replaced when the channel changes.
 - Retains SmartPlay preferences, browse focus/scroll memory, one-action Back handling, and stable player video layout from V1.5.1. The TCL green-strip and remote behavior still require physical-device validation.
 - Player controls hide after 10 seconds of inactivity. Remote key presses and repeats reset the timer, while open menus, active slider adjustment and pointer interactions suspend it.
 - Home and browse cards share layout tokens; browse focus transitions respect reduced-motion settings, and poster placeholders adapt to light and dark themes.
 - Tamga Trends rankings are calculated locally from playback counts and available provider ratings, not claimed as global viewing statistics.
+- No verified Türkiye platform-catalog or ranking source is connected, so dedicated Netflix, Prime Video, HBO Max, Disney+, and Apple TV+ rows are not shown. Provider category names are not treated as verified platform identity.
 - The feature registry keeps cloud sync, same-stream recording, and family profiles unavailable. Available features remain free; no payments or entitlement enforcement are present.
 
 The Android build pins the BSD-licensed `video_player_android` 2.13.0 implementation (Media3 1.9.2) as a local fork. Its bridge reads/selects real text tracks and cue events from the same ExoPlayer instance used by `video_player`; it does not create a second player or synthetic tracks. The subtitle overlay applies saved text styling to these cues. libmpv retains its existing subtitle path.

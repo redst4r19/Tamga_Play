@@ -177,10 +177,6 @@ class ContentRepo {
           args: base,
           cap: 60,
         );
-      case ListKind.platformRecent:
-        return (from: 'FROM items i WHERE i.category_id=?', order: 'i.added_ts DESC, i.id DESC', args: [s.categoryId], cap: 200);
-      case ListKind.platformTrends:
-        return (from: 'FROM items i WHERE i.category_id=?', order: 'i.play_count DESC, i.rating DESC, i.id DESC', args: [s.categoryId], cap: 10);
       case ListKind.continueWatching:
         return (
           from: 'FROM items i JOIN v_categories c ON c.id=i.category_id AND c.hidden=0 '

@@ -135,15 +135,6 @@ class _State extends ConsumerState<BrowsePage> {
     ];
     for (final c in repo.categories(sv, section)) {
       out.add(RailEntry(c.name, null, ListSpec(sv, section, ListKind.category, c.id), cat: c));
-      if (section == Section.movie || section == Section.series) {
-        final n = c.name.toLowerCase();
-        if (['netflix','hbo','blue','max','disney','prime','amazon','apple','exxen','gain','blutv'].any(n.contains)) {
-          out.add(RailEntry('  ${c.name} • Son eklenenler', Icons.new_releases_outlined,
-            ListSpec(sv, section, ListKind.platformRecent, c.id), cat: c));
-          out.add(RailEntry('  ${c.name} • Yerel Tamga Trendleri (Top 10)', Icons.local_fire_department_outlined,
-            ListSpec(sv, section, ListKind.platformTrends, c.id), cat: c));
-        }
-      }
     }
     return out;
   }
