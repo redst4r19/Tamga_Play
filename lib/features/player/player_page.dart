@@ -372,6 +372,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
     _stopSeekableDurationPolling();
     final controller = _media3;
     _media3 = null;
+    _liveInfo = null;
     _userSeekGeneration++;
     _media3SeekableDuration = null;
     _lastSeekabilityProbeAt = null;
@@ -782,15 +783,24 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
     ));
   }
 
+  bool _infoQueryInFlight = false;
+
   Future<void> _refreshInfo() async {
     final controller = _media3;
     if (!mounted || !controls || !_usingMedia3 || controller == null) return;
+    if (_infoQueryInFlight) return;
+    _infoQueryInFlight = true;
+    Media3VideoDiagnostics? info;
     try {
-      final info = await _media3PlaybackBridge.videoDiagnostics(controller.playerId);
-      if (mounted && identical(_media3, controller)) setState(() => _liveInfo = info);
-    } catch (_) {
-      // Unavailable: the bar keeps showing "Bilinmiyor".
+      info = await _media3PlaybackBridge.videoDiagnostics(controller.playerId);
+    } catch (e) {
+      debugPrint('Playback info unavailable: ${e.runtimeType}');
+    } finally {
+      _infoQueryInFlight = false;
     }
+    // A reply for a replaced controller must never be shown for the new media.
+    if (!mounted || !identical(_media3, controller)) return;
+    setState(() => _liveInfo = info);
   }
 
   String get _formatLine {

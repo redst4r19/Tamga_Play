@@ -445,6 +445,70 @@ void main() {
     expect(find.byType(PlayerPage), findsNothing);
   });
 
+  for (final narrow in [true, false]) {
+    testWidgets(
+        'PlayerPage info bar clears stale data and fits ${narrow ? 'a narrow phone' : 'a TV'} with a long title',
+        (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = narrow ? const Size(320, 480) : const Size(1920, 1080);
+      addTearDown(tester.view.reset);
+      final db = AppDb.openAt(':memory:');
+      addTearDown(db.dispose);
+      final previousPlatform = video_platform.VideoPlayerPlatform.instance;
+      final platform = _SeekTestVideoPlayerPlatform()
+        ..duration = const Duration(seconds: 90);
+      video_platform.VideoPlayerPlatform.instance = platform;
+      addTearDown(() => video_platform.VideoPlayerPlatform.instance = previousPlatform);
+      var diagnosticsWork = true;
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      const channel = MethodChannel('com.tamga.play/media3_playback');
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'getVideoDiagnostics') {
+          if (!diagnosticsWork) throw PlatformException(code: 'gone');
+          return {
+            'sampleMimeType': 'video/avc',
+            'videoWidth': 1920,
+            'videoHeight': 1080,
+            'frameRate': 25.0,
+            'measuredBytesPerSecond': 625000.0,
+          };
+        }
+        return 90000;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+      await tester.pumpWidget(ProviderScope(
+        overrides: [
+          repoProvider.overrideWithValue(ContentRepo(db)),
+          settingsProvider.overrideWithValue(SettingsStore(db)),
+        ],
+        child: MaterialApp(
+          home: PlayerPage(
+            queue: ListQueue([
+              PlayEntry(title: 'Çok uzun bir kanal ya da bölüm adı ' * 6, url: 'https://example.test/v.mp4'),
+            ]),
+            index: 0,
+            debugEngine: PlaybackEngine.media3,
+            debugAndroidTv: false,
+          ),
+        ),
+      ));
+      for (var i = 0; i < 30; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.textContaining('H.264'), findsOneWidget);
+      expect(find.textContaining('5,0 Mb/sn'), findsOneWidget);
+
+      diagnosticsWork = false;
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.textContaining('H.264'), findsNothing);
+      expect(find.textContaining('Akış hızı: Bilinmiyor'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('Media3 seek buttons follow duration changes', (tester) async {
     final player = ValueNotifier(
       const media3.VideoPlayerValue(duration: Duration.zero),
