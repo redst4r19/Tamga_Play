@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/providers.dart';
@@ -13,26 +12,17 @@ class IptvApp extends ConsumerStatefulWidget {
   ConsumerState<IptvApp> createState() => _IptvAppState();
 }
 class _IptvAppState extends ConsumerState<IptvApp> {
-  final _backKeyRepeatGuard = BackKeyRepeatGuard();
-
   @override
   void initState() {
     super.initState();
-    HardwareKeyboard.instance.addHandler(_backKeyRepeatGuard.handle);
     final saved = int.tryParse(ref.read(settingsProvider).read('theme_index') ?? '0') ?? 0;
     tamgaThemeIndex.value = saved.clamp(0, tamgaPalettes.length - 1).toInt();
   }
 
   @override
-  void dispose() {
-    HardwareKeyboard.instance.removeHandler(_backKeyRepeatGuard.handle);
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) => ValueListenableBuilder<int>(
     valueListenable: tamgaThemeIndex,
-    builder: (context, selected, _) => MaterialApp(
+    builder: (context, selected, _) => BackKeyRepeatScope(child: MaterialApp(
       title: 'Tamga Play',
       debugShowCheckedModeBanner: false,
       theme: tamgaTheme(selected).copyWith(
@@ -45,7 +35,7 @@ class _IptvAppState extends ConsumerState<IptvApp> {
         }),
       ),
       home: const TamgaSplash(),
-    ),
+    )),
   );
 }
 class _NoTransition extends PageTransitionsBuilder {

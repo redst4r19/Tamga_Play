@@ -88,6 +88,7 @@ class _State extends ConsumerState<PlayerPage> {
   final _focus = FocusNode();
   final _controlsFocus = FocusNode(debugLabel: 'player-controls');
   final _firstControlFocus = FocusNode(debugLabel: 'player-controls-first');
+  final _controlsOverlayKey = GlobalKey();
   bool _androidTv = false;
   Size? _media3Viewport;
   int _lastSave = 0;
@@ -1042,6 +1043,26 @@ class _State extends ConsumerState<PlayerPage> {
     final sourceAspect = size == null || size.isEmpty
         ? 'Bilinmiyor'
         : (size.width / size.height).toStringAsFixed(3);
+    final display = MediaQuery.sizeOf(context);
+    final pixelRatio = MediaQuery.devicePixelRatioOf(context);
+    final displayPixels =
+        '${(display.width * pixelRatio).round()} × ${(display.height * pixelRatio).round()} px';
+    final overlayRenderObject =
+        _controlsOverlayKey.currentContext?.findRenderObject();
+    final overlaySize =
+        overlayRenderObject is RenderBox ? overlayRenderObject.size : null;
+    final overlaySizeText = overlaySize == null || overlaySize.isEmpty
+        ? 'Bilinmiyor'
+        : '${overlaySize.width.round()} × ${overlaySize.height.round()} dp';
+    final subtitleCueActive = _media3NativeSubtitleCues.isNotEmpty ||
+        _media3SubtitleCues.any(
+          (cue) => _position >= cue.start && _position < cue.end,
+        );
+    final subtitleOverlay = !_media3SubtitlesEnabled
+        ? 'Kapalı'
+        : _usingMedia3
+            ? (subtitleCueActive ? 'Metin olayı etkin' : 'Etkin; metin olayı yok')
+            : 'libmpv; görünürlük bilgisi sunulmuyor';
     await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
@@ -1056,7 +1077,10 @@ class _State extends ConsumerState<PlayerPage> {
             Text('Çözünürlük: $resolution'),
             Text('Kaynak oranı: $sourceAspect'),
             Text('Ölçekleme: ${aspect.label}'),
+            Text('Ekran: ${display.width.round()} × ${display.height.round()} dp ($displayPixels; DPR ${pixelRatio.toStringAsFixed(2)})'),
             if (_usingMedia3) Text('Görüntü alanı: $viewportSize'),
+            Text('Kontrol katmanı: ${controls ? 'Görünür' : 'Gizli'} • $overlaySizeText'),
+            Text('Altyazı katmanı: $subtitleOverlay'),
             const Text('Codec bilgisi: Bu oynatıcı köprüsünde sunulmuyor'),
             Text('Süre: ${_duration > Duration.zero ? fmtDuration(_duration) : 'Bilinmiyor'}'),
             Text('Konum: ${fmtDuration(_position)}'),
@@ -1306,6 +1330,7 @@ class _State extends ConsumerState<PlayerPage> {
         );
 
     return Material(
+      key: _controlsOverlayKey,
       color: Colors.black.withValues(alpha: .9),
       borderRadius: const BorderRadius.vertical(top: Radius.circular(14)),
       child: SafeArea(

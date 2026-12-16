@@ -354,44 +354,108 @@ void main() {
     expect(latch.acceptDown(), isTrue);
   });
 
-  test('global back guard absorbs repeats after a route pop until key-up', () {
+  test('global back guard absorbs both Back key forms until key-up', () {
     final guard = BackKeyRepeatGuard();
     const timeStamp = Duration.zero;
-    const key = LogicalKeyboardKey.escape;
     const physicalKey = PhysicalKeyboardKey.escape;
 
-    expect(
-      guard.handle(const KeyDownEvent(
-        physicalKey: physicalKey,
-        logicalKey: key,
-        timeStamp: timeStamp,
-      )),
-      isFalse,
-    );
-    expect(
-      guard.handle(const KeyRepeatEvent(
-        physicalKey: physicalKey,
-        logicalKey: key,
-        timeStamp: timeStamp,
-      )),
-      isTrue,
-    );
-    expect(
-      guard.handle(const KeyUpEvent(
-        physicalKey: physicalKey,
-        logicalKey: key,
-        timeStamp: timeStamp,
-      )),
-      isFalse,
-    );
-    expect(
-      guard.handle(const KeyDownEvent(
-        physicalKey: physicalKey,
-        logicalKey: key,
-        timeStamp: timeStamp,
-      )),
-      isFalse,
-    );
+    for (final key in const [
+      LogicalKeyboardKey.escape,
+      LogicalKeyboardKey.goBack,
+    ]) {
+      expect(
+        guard.handle(KeyDownEvent(
+          physicalKey: physicalKey,
+          logicalKey: key,
+          timeStamp: timeStamp,
+        )),
+        isFalse,
+      );
+      expect(
+        guard.handle(KeyDownEvent(
+          physicalKey: physicalKey,
+          logicalKey: key,
+          timeStamp: timeStamp,
+        )),
+        isTrue,
+      );
+      expect(
+        guard.handle(KeyRepeatEvent(
+          physicalKey: physicalKey,
+          logicalKey: key,
+          timeStamp: timeStamp,
+        )),
+        isTrue,
+      );
+      expect(
+        guard.handle(KeyUpEvent(
+          physicalKey: physicalKey,
+          logicalKey: key,
+          timeStamp: timeStamp,
+        )),
+        isFalse,
+      );
+    }
+  });
+
+  testWidgets('held Escape and Android Back do not pop a second route',
+      (tester) async {
+    final navigatorKey = GlobalKey<NavigatorState>();
+    var rootRepeats = 0;
+    var rootDowns = 0;
+    var rootUps = 0;
+
+    Widget page({required bool root}) => Scaffold(
+          body: Focus(
+            autofocus: true,
+            onKeyEvent: (_, event) {
+              final isBack = event.logicalKey == LogicalKeyboardKey.escape ||
+                  event.logicalKey == LogicalKeyboardKey.goBack;
+              if (!isBack) {
+                return KeyEventResult.ignored;
+              }
+              if (root) {
+                if (event is KeyDownEvent) rootDowns++;
+                if (event is KeyRepeatEvent) rootRepeats++;
+                if (event is KeyUpEvent) rootUps++;
+              } else if (event is KeyDownEvent) {
+                navigatorKey.currentState!.pop();
+              }
+              return KeyEventResult.handled;
+            },
+            child: Text(root ? 'Root route' : 'Top route'),
+          ),
+        );
+
+    await tester.pumpWidget(BackKeyRepeatScope(
+      child: MaterialApp(
+        navigatorKey: navigatorKey,
+        home: page(root: true),
+      ),
+    ));
+    for (final backKey in const [
+      LogicalKeyboardKey.escape,
+      LogicalKeyboardKey.goBack,
+    ]) {
+      navigatorKey.currentState!.push<void>(
+        MaterialPageRoute<void>(builder: (_) => page(root: false)),
+      );
+      await tester.pumpAndSettle();
+
+      final previousKeyUps = rootUps;
+      await tester.sendKeyDownEvent(backKey);
+      await tester.pumpAndSettle();
+      expect(find.text('Root route'), findsOneWidget);
+
+      await tester.sendKeyRepeatEvent(backKey);
+      expect(rootRepeats, 0);
+      await tester.sendKeyUpEvent(backKey);
+      expect(rootUps, previousKeyUps + 1);
+    }
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
+    expect(rootDowns, 1);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
   });
 
   testWidgets('controls timeout resets on interaction and pauses while suspended',

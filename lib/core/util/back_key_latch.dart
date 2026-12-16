@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart';
 
 /// Accepts one action for each physical back-key press, ignoring repeats.
@@ -32,4 +33,32 @@ class BackKeyRepeatGuard {
     }
     return event is KeyRepeatEvent && _pressed;
   }
+}
+
+class BackKeyRepeatScope extends StatefulWidget {
+  const BackKeyRepeatScope({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<BackKeyRepeatScope> createState() => _BackKeyRepeatScopeState();
+}
+
+class _BackKeyRepeatScopeState extends State<BackKeyRepeatScope> {
+  final _guard = BackKeyRepeatGuard();
+
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_guard.handle);
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_guard.handle);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
