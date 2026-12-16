@@ -763,6 +763,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
     final pos = _position;
     if (!_resumeGuard.allowsSave(pos)) return;
     if (pos.inMilliseconds > dur.inMilliseconds * 0.95) {
+      _markEpisodeWatched();
       repo.clearProgress(key); // izlenmiş say
     } else {
       repo.saveProgress(key, pos.inMilliseconds, dur.inMilliseconds);

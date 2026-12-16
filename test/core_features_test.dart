@@ -1449,6 +1449,11 @@ not a cue
       expect(cont(ids[1]), isEmpty);
       repo.markEpisodeWatched(ids[0], 'sk', 'e2');
       expect(cont(ids[0]), isEmpty);
+
+      // Unknown numbering is not treated as proven order.
+      appDb.execute('UPDATE items SET episode_no=NULL WHERE server_id=?', [ids[1]]);
+      repo.markEpisodeWatched(ids[1], 'sk', 'e1');
+      expect(cont(ids[1]), isEmpty);
     } finally {
       appDb.dispose();
     }
