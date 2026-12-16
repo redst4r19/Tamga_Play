@@ -1177,7 +1177,8 @@ not a cue
         }),
       ),
     ));
-    final focusNode = Focus.of(tester.element(find.byType(Slider)));
+    final focusNode = Focus.of(tester.element(find.descendant(
+        of: find.byType(RemoteTimeline), matching: find.byType(DecoratedBox))));
     focusNode.requestFocus();
     await tester.pump();
 
