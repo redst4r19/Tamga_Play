@@ -1073,7 +1073,7 @@ class _State extends ConsumerState<PlayerPage> {
           children: [
             Text('Motor: ${_usingMedia3 ? 'Media3' : 'libmpv'}'),
             Text('Çözümleyici: ${_usingMedia3 ? 'Media3 otomatik' : ps.videoDecoder.label}'),
-            if (_usingMedia3) const Text('Görüntü yüzeyi: TextureView'),
+            if (_usingMedia3) const Text('Görüntü yüzeyi: Flutter texture (SurfaceProducer)'),
             Text('Çözünürlük: $resolution'),
             Text('Kaynak oranı: $sourceAspect'),
             Text('Ölçekleme: ${aspect.label}'),
