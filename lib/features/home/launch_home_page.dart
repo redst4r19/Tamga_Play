@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/models.dart';
 import '../../core/providers.dart';
+import '../common/cinema.dart';
 import '../common/pin_dialog.dart';
 import '../diagnostics/connection_diagnostics_page.dart';
 import '../servers/server_form_page.dart';
@@ -85,6 +86,7 @@ class _LaunchHomePageState extends ConsumerState<LaunchHomePage> {
     }
     final activeServer = selected;
     return Scaffold(
+      extendBodyBehindAppBar: true,
       appBar: AppBar(
         title: const Text('Tamga Play'),
         actions: [
@@ -95,16 +97,23 @@ class _LaunchHomePageState extends ConsumerState<LaunchHomePage> {
           ),
         ],
       ),
-      body: Center(
+      body: CinemaBackdrop(
+       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 720),
           child: ListView(
             padding: const EdgeInsets.all(24),
             shrinkWrap: true,
             children: [
+              Icon(Icons.play_circle_fill,
+                  size: 72, color: Theme.of(context).colorScheme.primary),
+              const SizedBox(height: 8),
               Text(
-                'Başlangıç',
-                style: Theme.of(context).textTheme.headlineMedium,
+                'Tamga Play',
+                style: Theme.of(context)
+                    .textTheme
+                    .headlineMedium
+                    ?.copyWith(fontWeight: FontWeight.w800),
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 24),
@@ -193,6 +202,7 @@ class _LaunchHomePageState extends ConsumerState<LaunchHomePage> {
             ],
           ),
         ),
+       ),
       ),
     );
   }

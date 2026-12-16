@@ -9,7 +9,9 @@ import '../../core/providers.dart';
 import '../../core/tamga_ui_tokens.dart';
 import '../browse/browse_page.dart';
 import '../diagnostics/connection_diagnostics_page.dart';
+import '../common/cinema.dart';
 import '../common/pin_dialog.dart';
+import '../discover/discover_page.dart';
 import '../common/sync_ui.dart';
 import '../epg/epg_page.dart';
 import '../search/search_page.dart';
@@ -37,6 +39,7 @@ class HomePage extends ConsumerWidget {
       (Icons.live_tv, 'Canlı TV', () => go(BrowsePage(server: server, section: Section.live))),
       (Icons.tv, 'Dizi', () => go(BrowsePage(server: server, section: Section.series))),
       (Icons.movie_outlined, 'Film', () => go(BrowsePage(server: server, section: Section.movie))),
+      (Icons.explore_outlined, 'Keşfet Türkiye', () => go(const DiscoverPage())),
       (Icons.event_note, 'Yayın Rehberi', () => go(EpgPage(server: server))),
       (Icons.folder_open, 'Yerel Medya',
           () => go(const BrowsePage(server: Server.local, section: Section.local))),
@@ -108,42 +111,25 @@ class HomePage extends ConsumerWidget {
           ),
         ],
       ),
-      body: GridView.extent(
-        maxCrossAxisExtent: 220,
-        padding: const EdgeInsets.all(16),
-        mainAxisSpacing: TamgaUiTokens.gridSpacing,
-        crossAxisSpacing: TamgaUiTokens.gridSpacing,
-        children: [
-          for (var i = 0; i < tiles.length; i++)
-            Card(
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                autofocus: i == 0,
-                focusColor: Theme.of(context).colorScheme.primary.withValues(alpha: .24),
-                borderRadius: BorderRadius.circular(TamgaUiTokens.cardRadius),
-                onTap: tiles[i].$3,
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(tiles[i].$1, size: 44),
-                    const SizedBox(height: 10),
-                    Flexible(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        child: Text(
-                          tiles[i].$2,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.center,
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                      ),
-                    ),
-                  ],
+      extendBodyBehindAppBar: true,
+      body: CinemaBackdrop(
+        child: SafeArea(
+          child: GridView.extent(
+            maxCrossAxisExtent: 220,
+            padding: const EdgeInsets.all(16),
+            mainAxisSpacing: TamgaUiTokens.gridSpacing,
+            crossAxisSpacing: TamgaUiTokens.gridSpacing,
+            children: [
+              for (var i = 0; i < tiles.length; i++)
+                CinemaTile(
+                  autofocus: i == 0,
+                  icon: tiles[i].$1,
+                  label: tiles[i].$2,
+                  onTap: tiles[i].$3,
                 ),
-              ),
-            ),
-        ],
+            ],
+          ),
+        ),
       ),
     );
   }

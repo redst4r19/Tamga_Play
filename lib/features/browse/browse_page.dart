@@ -20,6 +20,7 @@ import '../../data/content_repository.dart';
 import '../../data/net.dart';
 import '../../data/paged_source.dart';
 import '../categories/category_manager_page.dart';
+import '../common/cinema.dart';
 import '../common/pin_dialog.dart';
 import '../common/widgets.dart';
 import '../detail/detail_page.dart';
@@ -727,7 +728,8 @@ class _State extends ConsumerState<BrowsePage> {
       drawer: wide || _previewFullscreen
           ? null
           : Drawer(child: SafeArea(child: _railView(inDrawer: true))),
-      body: PopScope<void>(
+      body: CinemaBackdrop(
+       child: PopScope<void>(
         canPop: !_previewFullscreen,
         onPopInvokedWithResult: (didPop, _) {
           if (!didPop && _previewFullscreen) {
@@ -760,6 +762,7 @@ class _State extends ConsumerState<BrowsePage> {
                         preview: _compactLivePreviewPane(),
                       )
                     : _content(),
+       ),
       ),
     );
   }

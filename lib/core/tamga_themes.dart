@@ -28,5 +28,42 @@ ThemeData tamgaTheme(int index) {
     scaffoldBackgroundColor: p.background,
     focusColor: p.accent.withValues(alpha: .28),
     visualDensity: VisualDensity.compact,
+    appBarTheme: AppBarTheme(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      centerTitle: false,
+      titleTextStyle: TextStyle(
+        fontSize: 20,
+        fontWeight: FontWeight.w700,
+        letterSpacing: .4,
+        color: p.light ? const Color(0xFF0F172A) : Colors.white,
+      ),
+    ),
+    cardTheme: CardTheme(
+      elevation: 0,
+      color: Color.alphaBlend(
+          p.accent.withValues(alpha: p.light ? .06 : .08), p.background),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: p.accent.withValues(alpha: .18)),
+      ),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(0, 48),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size(0, 48),
+        side: BorderSide(color: p.accent.withValues(alpha: .4)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      ),
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+    ),
   );
 }

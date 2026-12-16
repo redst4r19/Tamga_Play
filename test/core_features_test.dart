@@ -32,6 +32,8 @@ import 'package:iptv_player/data/parsers/m3u_parser.dart';
 import 'package:iptv_player/features/common/widgets.dart';
 import 'package:iptv_player/features/browse/live_preview_layout.dart';
 import 'package:iptv_player/features/player/control_key_activity.dart';
+import 'package:iptv_player/features/common/cinema.dart';
+import 'package:iptv_player/features/discover/discover_page.dart';
 import 'package:iptv_player/features/player/remote_timeline.dart';
 import 'package:iptv_player/features/player/seek_action_button.dart';
 import 'package:iptv_player/features/player/subtitle_caption.dart';
@@ -1150,6 +1152,40 @@ not a cue
     platform.failSeeks = false;
     expect(await relative(), const Duration(seconds: 10));
     expect(platform.seekTargets, [const Duration(seconds: 10)]);
+  });
+
+  testWidgets('discover shows five honest unavailable rows and no ranks',
+      (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      theme: tamgaTheme(0),
+      home: const DiscoverPage(),
+    ));
+    for (final p in discoverTurkeyPlatforms) {
+      await tester.scrollUntilVisible(
+          find.byKey(ValueKey('discover-empty-$p')), 200,
+          scrollable: find.byType(Scrollable).first);
+      expect(find.byKey(ValueKey('discover-empty-$p')), findsOneWidget);
+    }
+    expect(discoverTurkeyPlatforms, hasLength(5));
+    expect(find.byType(Chip), findsNothing);
+  });
+
+  testWidgets('cinema tile is focusable and activates on OK', (tester) async {
+    var taps = 0;
+    await tester.pumpWidget(MaterialApp(
+      theme: tamgaTheme(0),
+      home: Scaffold(
+        body: CinemaTile(
+            autofocus: true,
+            icon: Icons.tv,
+            label: 'Dizi',
+            onTap: () => taps++),
+      ),
+    ));
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(taps, 1);
   });
 
   testWidgets('focused timeline: arrows adjust, OK applies once, Back cancels',
