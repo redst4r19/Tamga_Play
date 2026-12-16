@@ -304,6 +304,7 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
     await tester.pump(const Duration(milliseconds: 100));
     expect(platform.seekTargets, isEmpty);
+    expect(find.text('Konuma gidilemedi. Lütfen tekrar deneyin.'), findsOneWidget);
     platform.failSeeks = false;
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
     await tester.pump(const Duration(milliseconds: 100));

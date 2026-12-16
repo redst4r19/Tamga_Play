@@ -3,7 +3,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -136,7 +136,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     if (_mobile) SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-    unawaited(WakelockPlus.enable().catchError((Object _) {}));
+    _setWakelock(true);
     final settings = ref.read(settingsProvider);
     _enginePreference = settings.playbackEngine;
     _engine = PlaybackEngine.libmpv;
@@ -472,7 +472,11 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
             !identical(_media3, controller)) {
           return;
         }
-        await _seekNow(position, epoch: epoch);
+        try {
+          await _seekNow(position, epoch: epoch);
+        } catch (e) {
+          _reportSeekFailure(e, epoch);
+        }
       },
     );
   }
@@ -552,8 +556,9 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
               onFailed: _revertPendingSeekTarget,
               refreshDuration: () => _refreshSeekableDuration(controller),
             );
-          } catch (_) {
+          } catch (e) {
             // Pending target was already reverted by onFailed.
+            _reportSeekFailure(e, requestedEpoch);
             return;
           }
           if (target == null && isCurrent()) _notifyUnknownDuration();
@@ -571,8 +576,12 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
           _notifyUnknownDuration();
           return;
         }
-        await _seekNow(target,
-            refreshSeekability: false, epoch: requestedEpoch);
+        try {
+          await _seekNow(target,
+              refreshSeekability: false, epoch: requestedEpoch);
+        } catch (e) {
+          _reportSeekFailure(e, requestedEpoch);
+        }
       },
     );
   }
@@ -740,6 +749,21 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
         _resumeSeekController = null;
       }
     }
+  }
+
+  void _reportSeekFailure(Object error, int epoch) {
+    debugPrint('Seek failed: ${error.runtimeType}');
+    if (!mounted || !_openEpoch.isCurrent(epoch)) return;
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+      content: Text('Konuma gidilemedi. Lütfen tekrar deneyin.'),
+    ));
+  }
+
+  void _setWakelock(bool on) {
+    unawaited((on ? WakelockPlus.enable() : WakelockPlus.disable())
+        .catchError((Object e) {
+      debugPrint('Wakelock ${on ? 'enable' : 'disable'} failed: ${e.runtimeType}');
+    }));
   }
 
   void _notifyUnknownDuration() {
@@ -1779,7 +1803,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
     _firstControlFocus.dispose();
     unawaited(_disposeMedia3());
     ps.dispose();
-    unawaited(WakelockPlus.disable().catchError((Object _) {}));
+    _setWakelock(false);
     if (_mobile) SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     super.dispose();
   }
