@@ -203,6 +203,8 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
 
   Future<void> _start(int i, Duration? start) async {
     _openEpoch.bump();
+    _scrub.cancel();
+    _scrubRepeats = 0;
     _clearPendingSeek();
     index = i;
     entry = widget.queue.entryAt(i);
@@ -788,6 +790,8 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
   void _dismissControls() {
     _hide.cancel();
     _adjustingSlider = false;
+    _scrub.cancel();
+    _scrubRepeats = 0;
     _controlPointers.clear();
     if (!mounted) return;
     setState(() => controls = false);
