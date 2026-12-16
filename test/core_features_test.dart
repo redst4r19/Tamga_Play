@@ -354,6 +354,46 @@ void main() {
     expect(latch.acceptDown(), isTrue);
   });
 
+  test('global back guard absorbs repeats after a route pop until key-up', () {
+    final guard = BackKeyRepeatGuard();
+    const timeStamp = Duration.zero;
+    const key = LogicalKeyboardKey.escape;
+    const physicalKey = PhysicalKeyboardKey.escape;
+
+    expect(
+      guard.handle(const KeyDownEvent(
+        physicalKey: physicalKey,
+        logicalKey: key,
+        timeStamp: timeStamp,
+      )),
+      isFalse,
+    );
+    expect(
+      guard.handle(const KeyRepeatEvent(
+        physicalKey: physicalKey,
+        logicalKey: key,
+        timeStamp: timeStamp,
+      )),
+      isTrue,
+    );
+    expect(
+      guard.handle(const KeyUpEvent(
+        physicalKey: physicalKey,
+        logicalKey: key,
+        timeStamp: timeStamp,
+      )),
+      isFalse,
+    );
+    expect(
+      guard.handle(const KeyDownEvent(
+        physicalKey: physicalKey,
+        logicalKey: key,
+        timeStamp: timeStamp,
+      )),
+      isFalse,
+    );
+  });
+
   testWidgets('controls timeout resets on interaction and pauses while suspended',
       (tester) async {
     var hides = 0;
