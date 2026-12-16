@@ -171,21 +171,6 @@ constructor(
     subtitleCueListener?.invoke(lastSubtitleCues)
   }
 
-  @OptIn(UnstableApi::class)
-  fun preferSubtitleLanguage(language: String) {
-    val trackSelector = exoPlayer.trackSelector as? DefaultTrackSelector
-    checkNotNull(trackSelector) { "Cannot set subtitle language: track selector is null" }
-    trackSelector.setParameters(
-        trackSelector
-            .buildUponParameters()
-            .setPreferredTextLanguage(language)
-            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
-            .build())
-    lastSubtitleCues = emptyList()
-    subtitleCueListener?.invoke(lastSubtitleCues)
-  }
-
   fun setSubtitleCueListener(listener: ((List<String>) -> Unit)?) {
     subtitleCueListener = listener
     listener?.invoke(lastSubtitleCues)

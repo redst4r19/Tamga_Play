@@ -268,15 +268,6 @@ class VideoPlayerPlugin
           player.disableSubtitleTracks()
           result.success(null)
         }
-        "preferLanguage" -> {
-          val language = call.argument<String>("language")
-          if (language.isNullOrBlank()) {
-            result.error("invalid_subtitle_language", "Subtitle language is required", null)
-            return
-          }
-          player.preferSubtitleLanguage(language)
-          result.success(null)
-        }
       }
     } catch (error: IllegalArgumentException) {
       result.error("invalid_subtitle_track", error.message, null)
@@ -341,7 +332,6 @@ class VideoPlayerPlugin
     private const val SUBTITLE_METHOD_CHANNEL = "com.tamga.play/media3_subtitles"
     private const val PLAYBACK_METHOD_CHANNEL = "com.tamga.play/media3_playback"
     private const val SUBTITLE_EVENT_CHANNEL = "com.tamga.play/media3_subtitle_cues"
-    private val SUBTITLE_METHODS =
-        setOf("getTracks", "selectTrack", "disableTracks", "preferLanguage")
+    private val SUBTITLE_METHODS = setOf("getTracks", "selectTrack", "disableTracks")
   }
 }

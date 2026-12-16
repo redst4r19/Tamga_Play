@@ -39,10 +39,6 @@ class Media3SubtitleTrack {
   final bool selected;
 
   String get id => '$groupIndex:$trackIndex';
-  bool get isTurkish {
-    final languageCode = (language ?? '').toLowerCase().split(RegExp('[-_]')).first;
-    return languageCode == 'tr' || languageCode == 'tur';
-  }
 
   String get displayName {
     final parts = [
@@ -63,8 +59,8 @@ class Media3SubtitleTrack {
 }
 
 int compareMedia3SubtitleTracks(Media3SubtitleTrack a, Media3SubtitleTrack b) {
-  final aPriority = a.isTurkish ? 0 : (a.selected ? 1 : 2);
-  final bPriority = b.isTurkish ? 0 : (b.selected ? 1 : 2);
+  final aPriority = a.selected ? 0 : 1;
+  final bPriority = b.selected ? 0 : 1;
   if (aPriority != bPriority) return aPriority.compareTo(bPriority);
   return a.displayName.compareTo(b.displayName);
 }
@@ -97,13 +93,6 @@ class Media3SubtitleBridge {
 
   Future<void> disableTracks(int playerId) async {
     await _methods.invokeMethod<void>('disableTracks', {'playerId': playerId});
-  }
-
-  Future<void> preferTurkish(int playerId) async {
-    await _methods.invokeMethod<void>('preferLanguage', {
-      'playerId': playerId,
-      'language': 'tr',
-    });
   }
 
   Stream<List<String>> cues(int playerId) => EventChannel('$_events/$playerId')

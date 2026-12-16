@@ -914,23 +914,6 @@ class _State extends ConsumerState<PlayerPage> {
       await _refreshMedia3SubtitleTracks(controller);
       return;
     }
-    if (value == 'preferTurkish') {
-      try {
-        await _media3SubtitleBridge.preferTurkish(controller.playerId);
-        if (mounted) {
-          setState(() {
-            _media3SubtitleCues = const [];
-            _media3SubtitleName = null;
-            _media3SubtitlesEnabled = true;
-          });
-        }
-        await Future<void>.delayed(const Duration(milliseconds: 200));
-        await _refreshMedia3SubtitleTracks(controller);
-      } on PlatformException {
-        _showMedia3SubtitleError('Türkçe altyazı tercihi uygulanamadı.');
-      }
-      return;
-    }
     if (value == 'disableNative') {
       try {
         await _media3SubtitleBridge.disableTracks(controller.playerId);
@@ -1227,10 +1210,6 @@ class _State extends ConsumerState<PlayerPage> {
                           'Bu akışta seçilebilir yazı altyazısı bulunamadı.',
                     ),
                   ),
-                const PopupMenuItem<String>(
-                  value: 'preferTurkish',
-                  child: Text('Türkçe altyazıyı tercih et'),
-                ),
                 const PopupMenuItem<String>(
                   value: 'disableNative',
                   child: Text('Gömülü/HLS altyazıyı kapat'),

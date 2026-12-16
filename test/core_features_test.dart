@@ -262,7 +262,7 @@ void main() {
   });
 
   test(
-    'Media3 subtitle metadata retains real IDs and prioritizes Turkish tracks',
+    'Media3 subtitle metadata retains real IDs and prioritizes the selected track',
     () {
       final english = Media3SubtitleTrack.fromMap({
         'groupIndex': 2,
@@ -282,7 +282,7 @@ void main() {
       });
       expect(turkish.id, '1:1');
       expect(turkish.displayName, 'tr-TR');
-      expect(compareMedia3SubtitleTracks(turkish, english), lessThan(0));
+      expect(compareMedia3SubtitleTracks(english, turkish), lessThan(0));
       expect(english.copyWith(selected: false).selected, isFalse);
       expect(
         () => Media3SubtitleTrack.fromMap({'groupIndex': 'bad'}),
@@ -318,7 +318,7 @@ void main() {
       expect(calls.single.method, 'getTracks');
       expect(calls.single.arguments, {'playerId': 42});
       expect(tracks.single.id, '0:1');
-      expect(tracks.single.isTurkish, isTrue);
+      expect(tracks.single.language, 'tr');
       expect(tracks.single.selected, isTrue);
     },
   );
