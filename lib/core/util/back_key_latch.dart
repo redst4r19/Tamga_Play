@@ -18,7 +18,7 @@ class BackKeyLatch {
 class BackKeyRepeatGuard {
   bool _pressed = false;
 
-  KeyEventResult handle(FocusNode _, KeyEvent event) {
+  KeyEventResult handle(KeyEvent event) {
     final isBack = event.logicalKey == LogicalKeyboardKey.escape ||
         event.logicalKey == LogicalKeyboardKey.goBack;
     if (!isBack) return KeyEventResult.ignored;

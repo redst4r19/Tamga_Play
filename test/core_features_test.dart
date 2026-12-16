@@ -368,28 +368,28 @@ void main() {
         logicalKey: key,
         timeStamp: timeStamp,
       );
-      expect(guard.handle(FocusNode(), initialDown), KeyEventResult.ignored);
+      expect(guard.handle(initialDown), KeyEventResult.ignored);
 
       final repeatedDown = KeyDownEvent(
         physicalKey: physicalKey,
         logicalKey: key,
         timeStamp: timeStamp,
       );
-      expect(guard.handle(FocusNode(), repeatedDown), KeyEventResult.handled);
+      expect(guard.handle(repeatedDown), KeyEventResult.handled);
 
       final repeat = KeyRepeatEvent(
         physicalKey: physicalKey,
         logicalKey: key,
         timeStamp: timeStamp,
       );
-      expect(guard.handle(FocusNode(), repeat), KeyEventResult.handled);
+      expect(guard.handle(repeat), KeyEventResult.handled);
 
       final up = KeyUpEvent(
         physicalKey: physicalKey,
         logicalKey: key,
         timeStamp: timeStamp,
       );
-      expect(guard.handle(FocusNode(), up), KeyEventResult.ignored);
+      expect(guard.handle(up), KeyEventResult.ignored);
     }
   });
 
