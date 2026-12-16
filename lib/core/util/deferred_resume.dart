@@ -53,6 +53,13 @@ class ResumeProgressGuard {
 
   void release() => _saved = null;
 
+  /// Releases only when [seek] completes and reports it was applied.
+  Future<bool> releaseAfter(Future<bool> Function() seek) async {
+    final applied = await seek();
+    if (applied) release();
+    return applied;
+  }
+
   bool allowsSave(Duration position) {
     final saved = _saved;
     if (saved == null) return true;

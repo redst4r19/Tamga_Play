@@ -1089,6 +1089,35 @@ not a cue
     expect(empty, isNot(contains('http')));
   });
 
+  test('failed or unavailable user seek keeps unapplied resume protected',
+      () async {
+    final appDb = AppDb.openAt(':memory:');
+    try {
+      final repo = ContentRepo(appDb);
+      repo.saveProgress('k', 80000, 100000);
+      final guard = ResumeProgressGuard()..arm(const Duration(seconds: 80));
+      void save(Duration pos) {
+        if (guard.allowsSave(pos)) {
+          repo.saveProgress('k', pos.inMilliseconds, 100000);
+        }
+      }
+
+      expect(await guard.releaseAfter(() async => false), isFalse);
+      await expectLater(
+        guard.releaseAfter(() async => throw StateError('seek failed')),
+        throwsStateError,
+      );
+      save(const Duration(seconds: 2));
+      expect(repo.progress('k')!.pos, 80000);
+
+      expect(await guard.releaseAfter(() async => true), isTrue);
+      save(const Duration(seconds: 30));
+      expect(repo.progress('k')!.pos, 30000);
+    } finally {
+      appDb.dispose();
+    }
+  });
+
   test('unapplied resume does not overwrite saved progress in SQLite', () {
     final appDb = AppDb.openAt(':memory:');
     try {

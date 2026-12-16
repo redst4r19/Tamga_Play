@@ -255,7 +255,6 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
         position: start,
         onSeek: (target) {
           if (mounted && identical(_media3, controller)) {
-            _resumeGuard.release();
             unawaited(_resumeMedia3(controller, target));
           }
         },
@@ -482,6 +481,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
     } else {
       await ps.player.seek(target);
     }
+    _resumeGuard.release();
   }
 
   Future<void> _seekBy(Duration delta) {
@@ -512,6 +512,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
             refreshDuration: () => _refreshSeekableDuration(controller),
           );
           if (target == null && isCurrent()) _notifyUnknownDuration();
+          if (target != null && isCurrent()) _resumeGuard.release();
           return;
         }
 
@@ -657,7 +658,6 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
 
   void _cancelDeferredResume() {
     _deferredResume.cancel();
-    _resumeGuard.release();
   }
 
   Future<void> _resumeMedia3(
@@ -676,6 +676,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
           return;
         }
         await controller.seekTo(target);
+        _resumeGuard.release();
       });
     } finally {
       if (identical(_resumeSeekController, controller)) {
