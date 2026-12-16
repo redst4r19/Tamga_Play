@@ -385,6 +385,44 @@ void main() {
         const Duration(seconds: 70));
   });
 
+  test('rapid seek repeats accumulate from the last requested target', () {
+    const current = Duration(seconds: 30);
+    const duration = Duration(minutes: 2);
+    final first = nextSeekTarget(
+      current: current,
+      pending: null,
+      delta: const Duration(seconds: 10),
+      duration: duration,
+    );
+    final second = nextSeekTarget(
+      current: current,
+      pending: first,
+      delta: const Duration(seconds: 10),
+      duration: duration,
+    );
+    final third = nextSeekTarget(
+      current: current,
+      pending: second,
+      delta: const Duration(seconds: 10),
+      duration: duration,
+    );
+
+    expect([first, second, third], [
+      const Duration(seconds: 40),
+      const Duration(seconds: 50),
+      const Duration(seconds: 60),
+    ]);
+    expect(
+      nextSeekTarget(
+        current: const Duration(seconds: 110),
+        pending: const Duration(seconds: 120),
+        delta: const Duration(seconds: 10),
+        duration: duration,
+      ),
+      duration,
+    );
+  });
+
   test('seek targets are rejected when duration is unknown', () {
     expect(clampSeekPosition(const Duration(seconds: 30), Duration.zero), isNull);
     expect(

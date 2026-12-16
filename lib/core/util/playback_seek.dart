@@ -4,3 +4,11 @@ Duration? clampSeekPosition(Duration target, Duration duration) {
   if (target > duration) return duration;
   return target;
 }
+
+Duration? nextSeekTarget({
+  required Duration current,
+  required Duration? pending,
+  required Duration delta,
+  required Duration duration,
+}) =>
+    clampSeekPosition((pending ?? current) + delta, duration);

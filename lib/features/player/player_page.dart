@@ -82,6 +82,8 @@ class _State extends ConsumerState<PlayerPage> {
   });
   bool _adjustingSlider = false;
   final _controlPointers = <int>{};
+  Duration? _pendingSeekTarget;
+  Timer? _pendingSeekResetTimer;
   final _subs = <StreamSubscription<dynamic>>[];
   final _focus = FocusNode();
   final _controlsFocus = FocusNode(debugLabel: 'player-controls');
@@ -177,6 +179,7 @@ class _State extends ConsumerState<PlayerPage> {
   }
 
   Future<void> _start(int i, Duration? start) async {
+    _clearPendingSeek();
     index = i;
     entry = widget.queue.entryAt(i);
     _completionHandled = false;
@@ -418,11 +421,47 @@ class _State extends ConsumerState<PlayerPage> {
       _notifyUnknownDuration();
       return;
     }
+    _pendingSeekTarget = target;
+    _pendingSeekResetTimer?.cancel();
+    _pendingSeekResetTimer = Timer(const Duration(milliseconds: 1500), () {
+      _pendingSeekTarget = null;
+      _pendingSeekResetTimer = null;
+    });
     if (_usingMedia3) {
       await _media3?.seekTo(target);
     } else {
       await ps.player.seek(target);
     }
+  }
+
+  Future<void> _seekBy(Duration delta) async {
+    final target = nextSeekTarget(
+      current: _position,
+      pending: _pendingSeekTarget,
+      delta: delta,
+      duration: _duration,
+    );
+    if (target == null) {
+      _cancelDeferredResume();
+      _notifyUnknownDuration();
+      return;
+    }
+    await _seek(target);
+  }
+
+  void _clearPendingSeek() {
+    _pendingSeekResetTimer?.cancel();
+    _pendingSeekResetTimer = null;
+    _pendingSeekTarget = null;
+  }
+
+  void _observeSeekPosition(Duration position) {
+    final target = _pendingSeekTarget;
+    if (target == null ||
+        (position.inMilliseconds - target.inMilliseconds).abs() > 1500) {
+      return;
+    }
+    _clearPendingSeek();
   }
 
   Future<void> _pollResumeDuration(media3.VideoPlayerController controller) async {
@@ -528,6 +567,7 @@ class _State extends ConsumerState<PlayerPage> {
   }
 
   void _onPosition(Duration pos) {
+    _observeSeekPosition(pos);
     if (entry.live) return;
     _saveProgress();
     final dur = _duration;
@@ -583,7 +623,7 @@ class _State extends ConsumerState<PlayerPage> {
     }
 
     void seek(int secs) {
-      _seek(_position + Duration(seconds: secs));
+      _seekBy(Duration(seconds: secs));
     }
 
     void volume(double d) => _changeVolume(d);
@@ -1095,7 +1135,7 @@ class _State extends ConsumerState<PlayerPage> {
                 icon: Icons.replay_10,
                 duration: _duration,
                 controller: _usingMedia3 ? _media3 : null,
-                onPressed: () => _seek(_position - const Duration(seconds: 10)),
+                onPressed: () => _seekBy(const Duration(seconds: -10)),
               ),
             IconButton(
               tooltip: 'Sesi azalt',
@@ -1139,7 +1179,7 @@ class _State extends ConsumerState<PlayerPage> {
                 icon: Icons.forward_10,
                 duration: _duration,
                 controller: _usingMedia3 ? _media3 : null,
-                onPressed: () => _seek(_position + const Duration(seconds: 10)),
+                onPressed: () => _seekBy(const Duration(seconds: 10)),
               ),
             if (entry.live &&
                 FeatureRegistry.availability(TamgaFeature.streamRecording) ==
@@ -1417,6 +1457,7 @@ class _State extends ConsumerState<PlayerPage> {
   @override
   void dispose() {
     _hide.cancel();
+    _clearPendingSeek();
     _saveProgress(force: true);
     _cancelDeferredResume();
     for (final s in _subs) {
