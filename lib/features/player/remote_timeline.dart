@@ -104,17 +104,23 @@ class _RemoteTimelineState extends State<RemoteTimeline> {
           ),
         ),
         child: Row(children: [
-          const SizedBox(width: 12),
-          Text(
-            widget.duration > Duration.zero
-                ? widget.formatTime(shown)
-                : 'Bilinmiyor',
-            style: TextStyle(
-              color: active ? Colors.amberAccent : Colors.white,
-              fontWeight: active ? FontWeight.bold : null,
+          const SizedBox(width: 8),
+          Flexible(
+            flex: 2,
+            child: Text(
+              widget.duration > Duration.zero
+                  ? widget.formatTime(shown)
+                  : 'Bilinmiyor',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: active ? Colors.amberAccent : Colors.white,
+                fontWeight: active ? FontWeight.bold : null,
+              ),
             ),
           ),
           Expanded(
+            flex: 3,
             child: ExcludeFocus(
               child: Slider(
                 value: shown.inMilliseconds.clamp(0, maxMs).toDouble(),
@@ -136,13 +142,18 @@ class _RemoteTimelineState extends State<RemoteTimeline> {
               ),
             ),
           ),
-          Text(
-            widget.duration > Duration.zero
-                ? widget.formatTime(widget.duration)
-                : 'Bilinmiyor',
-            style: const TextStyle(color: Colors.white),
+          Flexible(
+            flex: 2,
+            child: Text(
+              widget.duration > Duration.zero
+                  ? widget.formatTime(widget.duration)
+                  : 'Bilinmiyor',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Colors.white),
+            ),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 8),
         ]),
       ),
     );

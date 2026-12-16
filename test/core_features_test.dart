@@ -459,12 +459,6 @@ void main() {
         ..duration = const Duration(seconds: 90);
       video_platform.VideoPlayerPlatform.instance = platform;
       addTearDown(() => video_platform.VideoPlayerPlatform.instance = previousPlatform);
-      final onError = FlutterError.onError;
-      FlutterError.onError = (details) {
-        debugPrint([...?details.informationCollector?.call()].map((n) => n.toStringDeep()).join("\n"));
-        onError?.call(details);
-      };
-      addTearDown(() => FlutterError.onError = onError);
       var diagnosticsWork = true;
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
