@@ -461,7 +461,7 @@ void main() {
       addTearDown(() => video_platform.VideoPlayerPlatform.instance = previousPlatform);
       final onError = FlutterError.onError;
       FlutterError.onError = (details) {
-        debugPrint(details.toStringDeep());
+        debugPrint([...?details.informationCollector?.call()].map((n) => n.toStringDeep()).join("\n"));
         onError?.call(details);
       };
       addTearDown(() => FlutterError.onError = onError);
