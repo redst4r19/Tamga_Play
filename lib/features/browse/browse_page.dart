@@ -265,7 +265,7 @@ class _State extends ConsumerState<BrowsePage> {
           if (!entry.httpHeaders.keys.any((key) => key.toLowerCase() == 'user-agent'))
             'User-Agent': kUserAgent,
         },
-        viewType: media3.VideoViewType.textureView,
+        viewType: media3.VideoViewType.platformView,
       );
       controller = created;
       _previewController = created;
