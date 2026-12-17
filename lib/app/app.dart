@@ -3,9 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/providers.dart';
 import '../core/tamga_themes.dart';
-import '../features/home/home_page.dart';
-import '../features/servers/server_form_page.dart';
-import '../features/servers/server_select_page.dart';
+import '../core/util/back_key_latch.dart';
+import '../features/home/launch_home_page.dart';
 
 class IptvApp extends ConsumerStatefulWidget {
   const IptvApp({super.key});
@@ -19,12 +18,14 @@ class _IptvAppState extends ConsumerState<IptvApp> {
     final saved = int.tryParse(ref.read(settingsProvider).read('theme_index') ?? '0') ?? 0;
     tamgaThemeIndex.value = saved.clamp(0, tamgaPalettes.length - 1).toInt();
   }
+
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<int>(
     valueListenable: tamgaThemeIndex,
     builder: (context, selected, _) => MaterialApp(
       title: 'Tamga Play',
       debugShowCheckedModeBanner: false,
+      builder: (context, child) => BackKeyRepeatScope(child: child!),
       theme: tamgaTheme(selected).copyWith(
         pageTransitionsTheme: const PageTransitionsTheme(builders: {
           TargetPlatform.android: _NoTransition(),
@@ -46,24 +47,12 @@ class _NoTransition extends PageTransitionsBuilder {
       child;
 }
 
-/// Akıllı başlangıç:
-///  • sunucu yok  → kurulum sihirbazı
-///  • tek sunucu  → doğrudan ana menü
-///  • çok sunucu  → sunucu seçim ekranı
+/// Açılış ekranı: sağlayıcı seçimi, ekleme, bağlantı testi ve ayarlara erişim.
 class StartupGate extends ConsumerWidget {
   const StartupGate({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final servers = ref.read(repoProvider).servers();
-    if (servers.isEmpty) return const ServerFormPage(firstRun: true);
-    final preferred = ref.read(settingsProvider).read('last_server_id');
-    for (final server in servers) {
-      if (server.id.toString() == preferred) return HomePage(server: server);
-    }
-    if (servers.length == 1) return HomePage(server: servers.first);
-    return const ServerSelectPage();
-  }
+  Widget build(BuildContext context, WidgetRef ref) => const LaunchHomePage();
 }
 
 /// Branded opening screen; transitions to the existing server startup gate.

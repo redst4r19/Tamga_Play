@@ -9,6 +9,7 @@ class BackupService {
         'servers': [for (final s in r.servers().where((s) => s.id > 0)) s.toJson()],
         'favorites': r.allFavorites(),
         'categoryPrefs': r.allPrefs(),
+        'watchedEpisodes': r.allWatchedEpisodes(),
       };
 
   /// Geri yükleme. Eski sunucu id'leri yeni id'lere eşlenir; aynı sunucu varsa tekrar eklenmez.
@@ -62,6 +63,16 @@ class BackupService {
             'INSERT OR REPLACE INTO category_prefs(server_id,section,ext_id,sort_order,hidden,locked) '
             'VALUES(?,?,?,?,?,?)',
             [sid, p['section'], p['ext_id'], p['sort_order'], p['hidden'], p['locked']]);
+      }
+      for (final raw in (j['watchedEpisodes'] as List? ?? const [])) {
+        final watched = raw as Map<String, dynamic>;
+        final sid = idMap[watched['server_id'] as int];
+        if (sid == null) continue;
+        r.db.execute(
+          'INSERT OR REPLACE INTO watched_episodes(server_id,series_key,episode_id,watched_ts) '
+          'VALUES(?,?,?,?)',
+          [sid, watched['series_key'], watched['episode_id'], watched['watched_ts']],
+        );
       }
       r.db.execute('COMMIT');
     } catch (_) {

@@ -1,11 +1,14 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../../core/device_profile.dart';
 import '../../core/models.dart';
 import '../../core/providers.dart';
 import '../../data/api/xtream_client.dart';
@@ -15,9 +18,16 @@ import '../home/home_page.dart';
 /// Sunucu ekleme/düzenleme (ve ilk kurulum sihirbazı).
 /// Kaynaklar: yerel M3U dosyası, M3U URL'si, Xtream Codes API.
 class ServerFormPage extends ConsumerStatefulWidget {
-  const ServerFormPage({super.key, this.server, this.firstRun = false});
+  const ServerFormPage({
+    super.key,
+    this.server,
+    this.firstRun = false,
+    this.detectTvMode,
+  });
   final Server? server;
   final bool firstRun;
+  @visibleForTesting
+  final Future<bool> Function()? detectTvMode;
   @override
   ConsumerState<ServerFormPage> createState() => _State();
 }
@@ -29,14 +39,40 @@ class _State extends ConsumerState<ServerFormPage> {
   late final user = TextEditingController(text: widget.server?.username);
   late final pass = TextEditingController(text: widget.server?.password);
   String? pickedPath, error;
+  XtreamAccountStatus? accountStatus;
   bool busy = false;
+  bool _tvMode = Platform.isAndroid;
+  TextEditingController? _focusedField;
+  TextEditingController? _armedEditor;
+  LogicalKeyboardKey? _armedConfirmKey;
+  final Map<TextEditingController, FocusNode> _fieldFocuses = {};
+
+  FocusNode _focusFor(TextEditingController controller) =>
+      _fieldFocuses.putIfAbsent(
+        controller,
+        () => FocusNode(debugLabel: 'server-field-${controller.hashCode}'),
+      );
 
   @override
   void dispose() {
     for (final c in [name, url, user, pass]) {
       c.dispose();
     }
+    for (final focus in _fieldFocuses.values) {
+      focus.dispose();
+    }
     super.dispose();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_detectTvMode());
+  }
+
+  Future<void> _detectTvMode() async {
+    final isTv = await (widget.detectTvMode?.call() ?? isAndroidTvDevice());
+    if (mounted) setState(() => _tvMode = isTv);
   }
 
   Future<void> _pick() async {
@@ -73,7 +109,7 @@ class _State extends ConsumerState<ServerFormPage> {
           if (url.text.trim().isEmpty || user.text.isEmpty) {
             throw Exception('Sunucu adresi ve kullanıcı adı gerekli.');
           }
-          await XtreamClient(url.text, user.text, pass.text).authenticate();
+          accountStatus = await XtreamClient(url.text, user.text, pass.text).authenticate();
         case SourceType.m3uUrl:
           if (!url.text.trim().startsWith('http')) {
             throw Exception('http:// veya https:// ile başlayan bir adres girin.');
@@ -102,9 +138,23 @@ class _State extends ConsumerState<ServerFormPage> {
         Navigator.pop(context, saved);
       }
     } on StateError catch (e) {
-      setState(() => error = e.message);
+      if (mounted) setState(() => error = e.message);
     } catch (e) {
-      setState(() => error = '$e'.replaceFirst('Exception: ', ''));
+      if (mounted) setState(() => error = '$e'.replaceFirst('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> _checkXtreamStatus() async {
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      accountStatus = await XtreamClient(url.text, user.text, pass.text).authenticate();
+    } catch (e) {
+      error = '$e'.replaceFirst('Exception: ', '');
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -112,52 +162,111 @@ class _State extends ConsumerState<ServerFormPage> {
 
   Future<void> _editOnTv(TextEditingController target, String label,
       {bool secret = false}) async {
-    final draft = TextEditingController(text: target.text);
     final value = await showDialog<String>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(label),
-        content: TextField(
-          controller: draft,
-          autofocus: true,
-          obscureText: secret,
-          textInputAction: TextInputAction.done,
-          onSubmitted: (text) => Navigator.pop(dialogContext, text),
-          decoration: InputDecoration(labelText: label),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Vazgeç')),
-          FilledButton(onPressed: () => Navigator.pop(dialogContext, draft.text),
-              child: const Text('Tamam')),
-        ],
+      builder: (_) => _TvTextEditorDialog(
+        initialText: target.text,
+        label: label,
+        secret: secret,
       ),
     );
     if (value != null && mounted) setState(() => target.text = value);
-    draft.dispose();
   }
 
   Widget _entry(TextEditingController controller, String label,
       {bool secret = false, TextInputType? keyboardType}) {
-    // Directional navigation is used by Android TV D-pad remotes.
-    // Do not focus an editable TextField until OK is explicitly pressed.
-    final tv = MediaQuery.navigationModeOf(context) == NavigationMode.directional;
-    if (!tv) {
+    if (!_tvMode) {
       return TextField(controller: controller, obscureText: secret,
         keyboardType: keyboardType, textInputAction: TextInputAction.next,
         decoration: InputDecoration(labelText: label));
     }
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: ListTile(
-        autofocus: false,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8),
-          side: BorderSide(color: Theme.of(context).colorScheme.outline)),
-        title: Text(label),
-        subtitle: Text(secret ? (controller.text.isEmpty ? 'Girmek için OK' : '••••••••')
-          : (controller.text.isEmpty ? 'Girmek için OK' : controller.text)),
-        trailing: const Icon(Icons.edit_outlined),
-        onTap: () => _editOnTv(controller, label, secret: secret),
-      ),
+    final focus = _focusFor(controller);
+    BuildContext? fieldContext;
+    Future<void> edit() async {
+      await _editOnTv(controller, label, secret: secret);
+      if (mounted) focus.requestFocus();
+    }
+
+    return Focus(
+      focusNode: focus,
+      autofocus: controller == name,
+      onFocusChange: (focused) {
+        if (!focused && identical(_armedEditor, controller)) {
+          _armedEditor = null;
+          _armedConfirmKey = null;
+        }
+        if (mounted) {
+          setState(() => _focusedField = focused ? controller : null);
+          if (focused) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              final currentContext = fieldContext;
+              if (mounted && currentContext != null) {
+                unawaited(Scrollable.ensureVisible(
+                  currentContext,
+                  alignment: .5,
+                  duration: const Duration(milliseconds: 120),
+                ));
+              }
+            });
+          }
+        }
+      },
+      onKeyEvent: (_, event) {
+        final key = event.logicalKey;
+        if (key != LogicalKeyboardKey.select &&
+            key != LogicalKeyboardKey.enter &&
+            key != LogicalKeyboardKey.numpadEnter) {
+          return KeyEventResult.ignored;
+        }
+        if (event is KeyDownEvent) {
+          if (_armedConfirmKey == null) {
+            _armedEditor = controller;
+            _armedConfirmKey = key;
+          }
+        } else if (event is KeyUpEvent) {
+          final shouldEdit = identical(_armedEditor, controller) &&
+              _armedConfirmKey == key;
+          _armedEditor = null;
+          _armedConfirmKey = null;
+          if (shouldEdit) unawaited(edit());
+        } else if (event is KeyRepeatEvent) {
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.handled;
+      },
+      child: Builder(builder: (currentContext) {
+        fieldContext = currentContext;
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 100),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: _focusedField == controller
+                    ? Theme.of(context).colorScheme.primary
+                    : Theme.of(context).colorScheme.outline,
+                width: _focusedField == controller ? 3 : 1,
+              ),
+            ),
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                canRequestFocus: false,
+                borderRadius: BorderRadius.circular(8),
+                onTap: edit,
+                child: ListTile(
+                  title: Text(label),
+                  subtitle: Text(secret
+                      ? (controller.text.isEmpty ? 'Girmek için OK' : '••••••••')
+                      : (controller.text.isEmpty ? 'Girmek için OK' : controller.text)),
+                  trailing: const Icon(Icons.edit_outlined),
+                ),
+              ),
+            ),
+          ),
+        );
+      }),
     );
   }
 
@@ -185,6 +294,18 @@ class _State extends ConsumerState<ServerFormPage> {
         if (type == SourceType.xtream) ...[
           _entry(user, 'Kullanıcı adı'),
           _entry(pass, 'Şifre', secret: true),
+          OutlinedButton.icon(
+            onPressed: busy || url.text.trim().isEmpty || user.text.isEmpty
+                ? null
+                : _checkXtreamStatus,
+            icon: const Icon(Icons.verified_outlined),
+            label: const Text('Aboneliği denetle'),
+          ),
+          if (accountStatus != null)
+            ListTile(
+              leading: const Icon(Icons.event_available_outlined),
+              title: Text(accountStatus!.summary(DateTime.now())),
+            ),
         ],
         if (type == SourceType.m3uFile)
           ListTile(
@@ -208,6 +329,53 @@ class _State extends ConsumerState<ServerFormPage> {
           label: const Text('Kaydet ve içeriği yükle'),
         ),
       ]),
+    );
+  }
+}
+
+class _TvTextEditorDialog extends StatefulWidget {
+  const _TvTextEditorDialog({
+    required this.initialText,
+    required this.label,
+    required this.secret,
+  });
+
+  final String initialText;
+  final String label;
+  final bool secret;
+
+  @override
+  State<_TvTextEditorDialog> createState() => _TvTextEditorDialogState();
+}
+
+class _TvTextEditorDialogState extends State<_TvTextEditorDialog> {
+  late final _draft = TextEditingController(text: widget.initialText);
+
+  @override
+  void dispose() {
+    _draft.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.label),
+      content: TextField(
+        controller: _draft,
+        autofocus: true,
+        obscureText: widget.secret,
+        textInputAction: TextInputAction.done,
+        onSubmitted: (text) => Navigator.pop(context, text),
+        decoration: InputDecoration(labelText: widget.label),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Vazgeç')),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, _draft.text),
+          child: const Text('Tamam'),
+        ),
+      ],
     );
   }
 }

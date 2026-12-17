@@ -62,7 +62,15 @@ class ContentRepo {
 
   void deleteServer(int id) {
     db.execute('BEGIN');
-    for (final t in ['items', 'categories', 'category_prefs', 'favorites', 'history', 'epg']) {
+    for (final t in [
+      'items',
+      'categories',
+      'category_prefs',
+      'favorites',
+      'history',
+      'epg',
+      'watched_episodes',
+    ]) {
       db.execute('DELETE FROM $t WHERE server_id=?', [id]);
     }
     db.execute('DELETE FROM progress WHERE key LIKE ?', ['$id|%']);
@@ -112,6 +120,60 @@ class ContentRepo {
 
   int episodeSeason(int id) => (db.select('SELECT season_no FROM items WHERE id=?', [id]).first['season_no'] as int?) ?? 1;
   int episodeNumber(int id) => (db.select('SELECT episode_no FROM items WHERE id=?', [id]).first['episode_no'] as int?) ?? 1;
+  String? seriesKey(int id) =>
+      db.select('SELECT series_key FROM items WHERE id=?', [id]).first['series_key'] as String?;
+
+  bool isEpisodeWatched(int serverId, String seriesKey, String episodeId) =>
+      db.select(
+        'SELECT 1 FROM watched_episodes WHERE server_id=? AND series_key=? AND episode_id=?',
+        [serverId, seriesKey, episodeId],
+      ).isNotEmpty;
+
+  void markEpisodeWatched(int serverId, String seriesKey, String episodeId) =>
+      db.execute(
+        'INSERT INTO watched_episodes(server_id,series_key,episode_id,watched_ts) VALUES(?,?,?,?) '
+        'ON CONFLICT(server_id,series_key,episode_id) DO UPDATE SET watched_ts=excluded.watched_ts',
+        [serverId, seriesKey, episodeId, _now],
+      );
+
+  List<Map<String, Object?>> allWatchedEpisodes() => [
+        for (final row in db.select(
+          'SELECT server_id,series_key,episode_id,watched_ts FROM watched_episodes',
+        ))
+          Map.of(row),
+      ];
+
+  /// First existing unwatched episode after the furthest watched one. Only
+  /// episodes with known season and episode numbers count as ordered, so
+  /// series without a reliable order (e.g. ungrouped Xtream cards) return null.
+  NextEpisode? nextEpisode(MediaItem item) {
+    final info = db.select('SELECT series_key FROM items WHERE id=?', [item.id]);
+    if (info.isEmpty || info.first['series_key'] == null) return null;
+    final key = info.first['series_key'] as String;
+    final anchor = db.select(
+      'SELECT w.season_no AS s, w.episode_no AS e FROM items w '
+      'JOIN watched_episodes we ON we.server_id=w.server_id AND we.series_key=w.series_key '
+      'AND we.episode_id=w.ext_id '
+      "WHERE w.server_id=? AND w.category_id=? AND w.series_key=? AND w.section='series' "
+      'AND w.season_no IS NOT NULL AND w.episode_no IS NOT NULL '
+      'ORDER BY w.season_no DESC, w.episode_no DESC LIMIT 1',
+      [item.serverId, item.categoryId, key],
+    );
+    if (anchor.isEmpty) return null;
+    final rows = db.select(
+      'SELECT n.* FROM items n '
+      "WHERE n.server_id=? AND n.category_id=? AND n.series_key=? AND n.section='series' "
+      'AND n.season_no IS NOT NULL AND n.episode_no IS NOT NULL '
+      'AND (n.season_no>? OR (n.season_no=? AND n.episode_no>?)) '
+      'AND NOT EXISTS (SELECT 1 FROM watched_episodes nw WHERE nw.server_id=n.server_id '
+      'AND nw.series_key=n.series_key AND nw.episode_id=n.ext_id) '
+      'ORDER BY n.season_no, n.episode_no, n.id LIMIT 1',
+      [item.serverId, item.categoryId, key, anchor.first['s'], anchor.first['s'], anchor.first['e']],
+    );
+    if (rows.isEmpty) return null;
+    final r = rows.first;
+    return NextEpisode(MediaItem.fromRow(r), r['season_no'] as int, r['episode_no'] as int);
+  }
 
   List<MediaItem> seriesEpisodes(MediaItem item) {
     final info = db.select('SELECT series_key FROM items WHERE id=?', [item.id]);
@@ -127,6 +189,20 @@ class ContentRepo {
     switch (s.kind) {
       case ListKind.category:
         return (from: 'FROM items i WHERE i.category_id=?', order: 'i.id', args: [s.categoryId], cap: 1 << 30);
+      case ListKind.categoryRecent:
+        return (
+          from: 'FROM items i WHERE i.category_id=?',
+          order: 'i.added_ts DESC, i.id DESC',
+          args: [s.categoryId],
+          cap: 200,
+        );
+      case ListKind.categoryTrends:
+        return (
+          from: 'FROM items i WHERE i.category_id=?',
+          order: 'i.play_count DESC, i.rating DESC, i.id DESC',
+          args: [s.categoryId],
+          cap: 10,
+        );
       case ListKind.recent:
         return (
           from: 'FROM items i JOIN v_categories c ON c.id=i.category_id AND c.hidden=0 '
@@ -147,18 +223,30 @@ class ContentRepo {
           args: base,
           cap: 60,
         );
-      case ListKind.platformRecent:
-        return (from: 'FROM items i WHERE i.category_id=?', order: 'i.added_ts DESC, i.id DESC', args: [s.categoryId], cap: 200);
-      case ListKind.platformTrends:
-        return (from: 'FROM items i WHERE i.category_id=?', order: 'i.play_count DESC, i.rating DESC, i.id DESC', args: [s.categoryId], cap: 200);
       case ListKind.continueWatching:
         return (
           from: 'FROM items i JOIN v_categories c ON c.id=i.category_id AND c.hidden=0 '
-              'WHERE i.server_id=? AND i.section=? AND EXISTS ('
+              'WHERE i.server_id=? AND i.section=? AND (EXISTS ('
               'SELECT 1 FROM progress p WHERE '
-              "(p.key = (CAST(i.server_id AS TEXT) || '|' || i.section || '|' || i.ext_id) OR (i.section='series' AND substr(p.key,1,length(CAST(i.server_id AS TEXT) || '|' || i.section || '|' || i.ext_id || '|')) = (CAST(i.server_id AS TEXT) || '|' || i.section || '|' || i.ext_id || '|'))) "
+              "(p.key = (CAST(i.server_id AS TEXT) || '|' || i.section || '|' || i.ext_id) "
+              "OR (i.section='series' AND substr(p.key,1,length(CAST(i.server_id AS TEXT) || '|' || i.section || '|' || i.ext_id || '|')) = (CAST(i.server_id AS TEXT) || '|' || i.section || '|' || i.ext_id || '|')) "
+              "OR (i.section='series' AND i.series_key IS NOT NULL AND EXISTS ("
+              'SELECT 1 FROM items j WHERE j.server_id=i.server_id AND j.category_id=i.category_id '
+              'AND j.series_key=i.series_key AND p.key=(CAST(j.server_id AS TEXT) || \'|\' || j.section || \'|\' || j.ext_id)))) '
               'AND p.position_ms>30000 AND p.duration_ms>0 '
-              'AND p.position_ms < p.duration_ms*0.95)',
+              'AND p.position_ms < p.duration_ms*0.95) '
+              // A finished episode keeps the series listed while a later episode is unwatched.
+              "OR (i.section='series' AND i.series_key IS NOT NULL AND EXISTS ("
+              'SELECT 1 FROM items w JOIN watched_episodes we ON we.server_id=w.server_id '
+              'AND we.series_key=w.series_key AND we.episode_id=w.ext_id '
+              'JOIN items n ON n.server_id=w.server_id AND n.category_id=w.category_id '
+              'AND n.series_key=w.series_key AND n.section=\'series\' '
+              'AND w.season_no IS NOT NULL AND w.episode_no IS NOT NULL AND n.season_no IS NOT NULL AND n.episode_no IS NOT NULL '
+              'AND (n.season_no>w.season_no OR (n.season_no=w.season_no AND n.episode_no>w.episode_no)) '
+              'WHERE w.server_id=i.server_id AND w.category_id=i.category_id AND w.series_key=i.series_key '
+              'AND w.section=\'series\' AND NOT EXISTS ('
+              'SELECT 1 FROM watched_episodes nw WHERE nw.server_id=n.server_id '
+              'AND nw.series_key=n.series_key AND nw.episode_id=n.ext_id))))',
           order: 'i.id DESC',
           args: base,
           cap: 200,
@@ -362,4 +450,13 @@ class ContentRepo {
         for (final r in db.select('SELECT server_id,section,ext_id,sort_order,hidden,locked FROM category_prefs'))
           Map.of(r)
       ];
+}
+
+class NextEpisode {
+  const NextEpisode(this.item, this.season, this.episode);
+  final MediaItem item;
+  final int season, episode;
+
+  String get label =>
+      'S${season.toString().padLeft(2, '0')}E${episode.toString().padLeft(2, '0')}';
 }

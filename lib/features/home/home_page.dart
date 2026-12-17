@@ -1,10 +1,17 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/models.dart';
 import '../../core/providers.dart';
+import '../../core/tamga_ui_tokens.dart';
 import '../browse/browse_page.dart';
+import '../diagnostics/connection_diagnostics_page.dart';
+import '../common/cinema.dart';
 import '../common/pin_dialog.dart';
+import '../discover/discover_page.dart';
 import '../common/sync_ui.dart';
 import '../epg/epg_page.dart';
 import '../search/search_page.dart';
@@ -26,14 +33,50 @@ class HomePage extends ConsumerWidget {
     }
     void go(Widget page) =>
         Navigator.push(context, MaterialPageRoute<void>(builder: (_) => page));
+    final repo = ref.read(repoProvider);
 
     final tiles = <(IconData, String, VoidCallback)>[
       (Icons.live_tv, 'Canlı TV', () => go(BrowsePage(server: server, section: Section.live))),
       (Icons.tv, 'Dizi', () => go(BrowsePage(server: server, section: Section.series))),
       (Icons.movie_outlined, 'Film', () => go(BrowsePage(server: server, section: Section.movie))),
+      (Icons.explore_outlined, 'Keşfet Türkiye', () => go(const DiscoverPage())),
       (Icons.event_note, 'Yayın Rehberi', () => go(EpgPage(server: server))),
       (Icons.folder_open, 'Yerel Medya',
           () => go(const BrowsePage(server: Server.local, section: Section.local))),
+      (
+        Icons.star_border,
+        'Canlı favorileri',
+        () => go(BrowsePage(
+              server: server,
+              section: Section.live,
+              initialListKind: ListKind.favorites,
+            ))
+      ),
+      (
+        Icons.movie_outlined,
+        'Film favorileri',
+        () => go(BrowsePage(
+              server: server,
+              section: Section.movie,
+              initialListKind: ListKind.favorites,
+            ))
+      ),
+      (
+        Icons.tv,
+        'Dizi favorileri',
+        () => go(BrowsePage(
+              server: server,
+              section: Section.series,
+              initialListKind: ListKind.favorites,
+            ))
+      ),
+      (
+        Icons.speed,
+        'Bağlantı tanılama',
+        () => go(ConnectionDiagnosticsPage(server: server, repo: repo))
+      ),
+      if (Platform.isAndroid)
+        (Icons.exit_to_app, 'Uygulamadan çık', () => SystemNavigator.pop()),
     ];
 
     return Scaffold(
@@ -68,29 +111,25 @@ class HomePage extends ConsumerWidget {
           ),
         ],
       ),
-      body: GridView.extent(
-        maxCrossAxisExtent: 220,
-        padding: const EdgeInsets.all(16),
-        mainAxisSpacing: 12,
-        crossAxisSpacing: 12,
-        children: [
-          for (var i = 0; i < tiles.length; i++)
-            Card(
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                autofocus: i == 0,
-                onTap: tiles[i].$3,
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(tiles[i].$1, size: 44),
-                    const SizedBox(height: 10),
-                    Text(tiles[i].$2, style: Theme.of(context).textTheme.titleMedium),
-                  ],
+      extendBodyBehindAppBar: true,
+      body: CinemaBackdrop(
+        child: SafeArea(
+          child: GridView.extent(
+            maxCrossAxisExtent: 220,
+            padding: const EdgeInsets.all(16),
+            mainAxisSpacing: TamgaUiTokens.gridSpacing,
+            crossAxisSpacing: TamgaUiTokens.gridSpacing,
+            children: [
+              for (var i = 0; i < tiles.length; i++)
+                CinemaTile(
+                  autofocus: i == 0,
+                  icon: tiles[i].$1,
+                  label: tiles[i].$2,
+                  onTap: tiles[i].$3,
                 ),
-              ),
-            ),
-        ],
+            ],
+          ),
+        ),
       ),
     );
   }

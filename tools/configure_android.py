@@ -1,6 +1,42 @@
 from pathlib import Path
 import xml.etree.ElementTree as ET
 import shutil
+import re
+
+# Expose Android's real Leanback feature flag to Flutter. Directional navigation
+# alone is also enabled by some phones, so it is not sufficient for TV selection.
+main_activities = list(Path('android/app/src/main/kotlin').rglob('MainActivity.kt'))
+if len(main_activities) != 1:
+    raise RuntimeError(f'Expected one generated MainActivity.kt, found {len(main_activities)}')
+main_activity = main_activities[0]
+source = main_activity.read_text()
+if 'tamga/device' not in source:
+    class_pattern = r'class MainActivity\s*:\s*FlutterActivity\(\)\s*(?:\{\s*\})?'
+    replacement = '''class MainActivity : FlutterActivity() {
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "tamga/device")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "isAndroidTv" -> result.success(
+                        packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+                    )
+                    else -> result.notImplemented()
+                }
+            }
+    }
+}'''
+    source, count = re.subn(class_pattern, replacement, source, count=1)
+    if count != 1:
+        raise RuntimeError(f'Could not configure Leanback detection in {main_activity}')
+    package_end = source.find('\n')
+    source = source[:package_end + 1] + '''
+
+import android.content.pm.PackageManager
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+''' + source[package_end + 1:]
+    main_activity.write_text(source)
 
 p = Path('android/app/src/main/AndroidManifest.xml')
 ns = 'http://schemas.android.com/apk/res/android'

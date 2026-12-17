@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:sqlite3/sqlite3.dart';
 
 enum Section {
@@ -49,7 +51,16 @@ enum AspectMode {
 }
 
 /// Bir içerik listesinin türü: gerçek kategori ya da sanal listeler.
-enum ListKind { category, trends, recent, favorites, history, continueWatching, platformRecent, platformTrends }
+enum ListKind {
+  category,
+  categoryRecent,
+  categoryTrends,
+  trends,
+  recent,
+  favorites,
+  history,
+  continueWatching,
+}
 
 class Server {
   const Server({
@@ -162,6 +173,7 @@ class MediaItem {
     this.addedTs = 0,
     this.rating = 0,
     this.playCount = 0,
+    this.httpHeaders = const {},
   });
 
   final int id, serverId, categoryId, addedTs, playCount;
@@ -169,6 +181,7 @@ class MediaItem {
   final String extId, name;
   final String? logo, streamUrl, epgId, ext;
   final double rating;
+  final Map<String, String> httpHeaders;
 
   factory MediaItem.fromRow(Row r) => MediaItem(
         id: r['id'] as int,
@@ -184,7 +197,24 @@ class MediaItem {
         addedTs: r['added_ts'] as int,
         rating: (r['rating'] as num).toDouble(),
         playCount: r['play_count'] as int,
+        httpHeaders: _decodeHeaders(r['headers_json'] as String?),
       );
+
+  static Map<String, String> _decodeHeaders(String? json) {
+    if (json == null || json.isEmpty) return const {};
+    try {
+      final decoded = jsonDecode(json);
+      if (decoded is Map<String, dynamic>) {
+        return Map.unmodifiable({
+          for (final entry in decoded.entries)
+            if (entry.value is String) entry.key: entry.value as String,
+        });
+      }
+    } on FormatException {
+      return const {};
+    }
+    return const {};
+  }
 }
 
 /// İzleme ilerlemesi anahtarı: sunucu|bölüm|içerik[|bölüm-id]
@@ -246,10 +276,38 @@ class EpgProgram {
 }
 
 class SubStyle {
-  const SubStyle({this.color = 0xFFFFFFFF, this.size = 32, this.box = true});
+  const SubStyle({
+    this.color = 0xFFFFFFFF,
+    this.size = 32,
+    this.box = false,
+    this.backgroundOpacity = .72,
+    this.outline = true,
+    this.shadow = true,
+    this.position = 0,
+  });
   final int color; // 0xAARRGGBB
   final double size;
   final bool box; // yarı saydam arka plan kutusu
-  SubStyle copyWith({int? color, double? size, bool? box}) =>
-      SubStyle(color: color ?? this.color, size: size ?? this.size, box: box ?? this.box);
+  final double backgroundOpacity;
+  final bool outline; // metin kenarlığı
+  final bool shadow; // metin gölgesi
+  final int position; // 0 = düşük, 1 = orta, 2 = yüksek
+  SubStyle copyWith({
+    int? color,
+    double? size,
+    bool? box,
+    double? backgroundOpacity,
+    bool? outline,
+    bool? shadow,
+    int? position,
+  }) =>
+      SubStyle(
+        color: color ?? this.color,
+        size: size ?? this.size,
+        box: box ?? this.box,
+        backgroundOpacity: backgroundOpacity ?? this.backgroundOpacity,
+        outline: outline ?? this.outline,
+        shadow: shadow ?? this.shadow,
+        position: position ?? this.position,
+      );
 }
