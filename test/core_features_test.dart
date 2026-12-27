@@ -1945,7 +1945,7 @@ not a cue
     );
     expect(
       FeatureRegistry.availability(TamgaFeature.cloudSync),
-      FeatureAvailability.notImplemented,
+      FeatureAvailability.available,
     );
     expect(
       FeatureRegistry.availability(TamgaFeature.streamRecording),
@@ -1953,7 +1953,7 @@ not a cue
     );
     expect(
       FeatureRegistry.availability(TamgaFeature.familyProfiles),
-      FeatureAvailability.notImplemented,
+      FeatureAvailability.available,
     );
     expect(
       FeatureRegistry.availability(TamgaFeature.embeddedSubtitleSelection),
@@ -2227,17 +2227,18 @@ not a cue
 
     final upgraded = AppDb.openAt(path);
     try {
-      expect(upgraded.select('PRAGMA user_version').single.columnAt(0), 4);
+      expect(upgraded.select('PRAGMA user_version').single.columnAt(0), 5);
       expect(upgraded.select('SELECT name FROM items WHERE id=1').single['name'], 'Film');
       expect(
         upgraded.select('PRAGMA table_info(items)').map((row) => row['name']),
         contains('headers_json'),
       );
-      expect(
-        upgraded.select("SELECT name FROM sqlite_master WHERE type='table'")
-            .map((row) => row['name']),
-        contains('watched_episodes'),
-      );
+      final tables = upgraded
+          .select("SELECT name FROM sqlite_master WHERE type='table'")
+          .map((row) => row['name'])
+          .toList();
+      expect(tables, contains('watched_episodes'));
+      expect(tables, contains('profiles'));
     } finally {
       upgraded.dispose();
       directory.deleteSync(recursive: true);

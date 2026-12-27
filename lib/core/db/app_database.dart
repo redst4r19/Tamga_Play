@@ -59,7 +59,7 @@ class AppDb {
       db.execute('BEGIN');
       try {
         db.execute('''
-          CREATE TABLE watched_episodes(
+          CREATE TABLE IF NOT EXISTS watched_episodes(
             server_id INTEGER NOT NULL,
             series_key TEXT NOT NULL,
             episode_id TEXT NOT NULL,
@@ -74,6 +74,17 @@ class AppDb {
         rethrow;
       }
     }
+    if (v < 5) {
+      db.execute('BEGIN');
+      try {
+        _migrateToV5(db);
+        db.execute('PRAGMA user_version=5');
+        db.execute('COMMIT');
+      } catch (_) {
+        db.execute('ROLLBACK');
+        rethrow;
+      }
+    }
     final rows = db.select("SELECT id,name FROM items WHERE section='series' AND series_key IS NULL AND stream_url IS NOT NULL");
     final stmt = db.prepare('UPDATE items SET series_key=?,season_no=?,episode_no=? WHERE id=?');
     try {
@@ -82,6 +93,179 @@ class AppDb {
         if (info != null) stmt.execute([info.key, info.season, info.episode, row['id']]);
       }
     } finally { stmt.dispose(); }
+  }
+
+  static bool _tableExists(Database db, String table) => db
+      .select("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", [table])
+      .isNotEmpty;
+
+  static bool _hasColumn(Database db, String table, String column) => db
+      .select('PRAGMA table_info($table)')
+      .any((row) => row['name'] == column);
+
+  static void _migrateToV5(Database db) {
+    db.execute('CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT)');
+    final themeRows = db.select("SELECT value FROM settings WHERE key='theme_index'");
+    final primaryTheme = themeRows.isEmpty
+        ? 0
+        : (int.tryParse(themeRows.first['value'] as String? ?? '0') ?? 0);
+
+    db.execute('''
+      CREATE TABLE IF NOT EXISTS profiles(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        role TEXT NOT NULL DEFAULT 'primary',
+        theme_index INTEGER NOT NULL DEFAULT 0,
+        kids_restricted INTEGER NOT NULL DEFAULT 0,
+        created_ts INTEGER NOT NULL DEFAULT 0
+      )
+    ''');
+    final profileCount = db.select('SELECT COUNT(*) FROM profiles').first.columnAt(0) as int;
+    if (profileCount == 0) {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      db.execute(
+        "INSERT INTO profiles(id,name,role,theme_index,kids_restricted,created_ts) VALUES(1,'Ana Profil','primary',?,0,?)",
+        [primaryTheme, now],
+      );
+      db.execute(
+        "INSERT INTO profiles(id,name,role,theme_index,kids_restricted,created_ts) VALUES(2,'Çocuk Profili','kids',2,1,?)",
+        [now],
+      );
+      db.execute(
+        "INSERT INTO profiles(id,name,role,theme_index,kids_restricted,created_ts) VALUES(3,'Misafir','guest',0,0,?)",
+        [now],
+      );
+    }
+
+    if (_tableExists(db, 'favorites')) {
+      if (!_hasColumn(db, 'favorites', 'profile_id')) {
+        db.execute('''
+          CREATE TABLE favorites_v5(
+            profile_id INTEGER NOT NULL DEFAULT 1,
+            server_id INTEGER NOT NULL,
+            section TEXT NOT NULL,
+            ext_id TEXT NOT NULL,
+            added_ts INTEGER NOT NULL,
+            PRIMARY KEY(profile_id, server_id, section, ext_id)
+          )
+        ''');
+        db.execute(
+          'INSERT OR IGNORE INTO favorites_v5(profile_id,server_id,section,ext_id,added_ts) '
+          'SELECT 1, server_id, section, ext_id, added_ts FROM favorites',
+        );
+        db.execute('DROP TABLE favorites');
+        db.execute('ALTER TABLE favorites_v5 RENAME TO favorites');
+      }
+    } else {
+      db.execute('''
+        CREATE TABLE favorites(
+          profile_id INTEGER NOT NULL DEFAULT 1,
+          server_id INTEGER NOT NULL,
+          section TEXT NOT NULL,
+          ext_id TEXT NOT NULL,
+          added_ts INTEGER NOT NULL,
+          PRIMARY KEY(profile_id, server_id, section, ext_id)
+        )
+      ''');
+    }
+
+    if (_tableExists(db, 'history')) {
+      if (!_hasColumn(db, 'history', 'profile_id')) {
+        db.execute('''
+          CREATE TABLE history_v5(
+            profile_id INTEGER NOT NULL DEFAULT 1,
+            server_id INTEGER NOT NULL,
+            section TEXT NOT NULL,
+            ext_id TEXT NOT NULL,
+            watched_ts INTEGER NOT NULL,
+            ep_title TEXT,
+            PRIMARY KEY(profile_id, server_id, section, ext_id)
+          )
+        ''');
+        db.execute(
+          'INSERT OR IGNORE INTO history_v5(profile_id,server_id,section,ext_id,watched_ts,ep_title) '
+          'SELECT 1, server_id, section, ext_id, watched_ts, ep_title FROM history',
+        );
+        db.execute('DROP TABLE history');
+        db.execute('ALTER TABLE history_v5 RENAME TO history');
+      }
+    } else {
+      db.execute('''
+        CREATE TABLE history(
+          profile_id INTEGER NOT NULL DEFAULT 1,
+          server_id INTEGER NOT NULL,
+          section TEXT NOT NULL,
+          ext_id TEXT NOT NULL,
+          watched_ts INTEGER NOT NULL,
+          ep_title TEXT,
+          PRIMARY KEY(profile_id, server_id, section, ext_id)
+        )
+      ''');
+    }
+
+    if (_tableExists(db, 'progress')) {
+      if (!_hasColumn(db, 'progress', 'profile_id')) {
+        db.execute('''
+          CREATE TABLE progress_v5(
+            profile_id INTEGER NOT NULL DEFAULT 1,
+            key TEXT NOT NULL,
+            position_ms INTEGER NOT NULL,
+            duration_ms INTEGER NOT NULL,
+            updated INTEGER NOT NULL,
+            PRIMARY KEY(profile_id, key)
+          )
+        ''');
+        db.execute(
+          'INSERT OR IGNORE INTO progress_v5(profile_id,key,position_ms,duration_ms,updated) '
+          'SELECT 1, key, position_ms, duration_ms, updated FROM progress',
+        );
+        db.execute('DROP TABLE progress');
+        db.execute('ALTER TABLE progress_v5 RENAME TO progress');
+      }
+    } else {
+      db.execute('''
+        CREATE TABLE progress(
+          profile_id INTEGER NOT NULL DEFAULT 1,
+          key TEXT NOT NULL,
+          position_ms INTEGER NOT NULL,
+          duration_ms INTEGER NOT NULL,
+          updated INTEGER NOT NULL,
+          PRIMARY KEY(profile_id, key)
+        )
+      ''');
+    }
+
+    if (_tableExists(db, 'watched_episodes')) {
+      if (!_hasColumn(db, 'watched_episodes', 'profile_id')) {
+        db.execute('''
+          CREATE TABLE watched_episodes_v5(
+            profile_id INTEGER NOT NULL DEFAULT 1,
+            server_id INTEGER NOT NULL,
+            series_key TEXT NOT NULL,
+            episode_id TEXT NOT NULL,
+            watched_ts INTEGER NOT NULL,
+            PRIMARY KEY(profile_id, server_id, series_key, episode_id)
+          )
+        ''');
+        db.execute(
+          'INSERT OR IGNORE INTO watched_episodes_v5(profile_id,server_id,series_key,episode_id,watched_ts) '
+          'SELECT 1, server_id, series_key, episode_id, watched_ts FROM watched_episodes',
+        );
+        db.execute('DROP TABLE watched_episodes');
+        db.execute('ALTER TABLE watched_episodes_v5 RENAME TO watched_episodes');
+      }
+    } else {
+      db.execute('''
+        CREATE TABLE watched_episodes(
+          profile_id INTEGER NOT NULL DEFAULT 1,
+          server_id INTEGER NOT NULL,
+          series_key TEXT NOT NULL,
+          episode_id TEXT NOT NULL,
+          watched_ts INTEGER NOT NULL,
+          PRIMARY KEY(profile_id, server_id, series_key, episode_id)
+        )
+      ''');
+    }
   }
 }
 

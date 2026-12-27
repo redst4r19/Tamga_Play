@@ -15,7 +15,11 @@ class _IptvAppState extends ConsumerState<IptvApp> {
   @override
   void initState() {
     super.initState();
-    final saved = int.tryParse(ref.read(settingsProvider).read('theme_index') ?? '0') ?? 0;
+    final repo = ref.read(repoProvider);
+    final profile = repo.activeProfile();
+    tamgaActiveProfileId.value = profile.id;
+    final saved = int.tryParse(ref.read(settingsProvider).read('theme_index') ?? '') ??
+        profile.themeIndex;
     tamgaThemeIndex.value = saved.clamp(0, tamgaPalettes.length - 1).toInt();
   }
 

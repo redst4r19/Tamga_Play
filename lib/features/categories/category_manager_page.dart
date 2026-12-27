@@ -29,8 +29,8 @@ class _State extends ConsumerState<CategoryManagerPage> {
   }
 
   void _load() {
-    vis = repo.categories(widget.server.id, widget.section);
-    hid = repo.categories(widget.server.id, widget.section, hidden: true);
+    vis = repo.categories(widget.server.id, widget.section, respectProfile: false);
+    hid = repo.categories(widget.server.id, widget.section, hidden: true, respectProfile: false);
     sel.clear();
   }
 

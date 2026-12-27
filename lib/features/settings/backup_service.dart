@@ -5,7 +5,9 @@ import '../../data/content_repository.dart';
 /// UYARI: Sunucu şifreleri dosyada düz metin olarak bulunur; dosyayı paylaşmayın.
 class BackupService {
   static Map<String, Object?> export(ContentRepo r) => {
-        'version': 1,
+        'version': 2,
+        'activeProfileId': r.activeProfileId,
+        'profiles': [for (final p in r.profiles()) p.toJson()],
         'servers': [for (final s in r.servers().where((s) => s.id > 0)) s.toJson()],
         'favorites': r.allFavorites(),
         'categoryPrefs': r.allPrefs(),
@@ -16,8 +18,39 @@ class BackupService {
   /// Döndürür: eklenen sunucu sayısı. (İçerik listesi yeniden eşitlenince tercihler uygulanır.)
   static int import(ContentRepo r, Map<String, dynamic> j) {
     final idMap = <int, int>{0: 0};
+    final profileMap = <int, int>{1: 1};
     var added = 0;
     final existing = r.servers().where((s) => s.id > 0).toList();
+    final existingProfiles = r.profiles();
+
+    for (final raw in (j['profiles'] as List? ?? const [])) {
+      final m = raw as Map<String, dynamic>;
+      final oldId = (m['id'] as int?) ?? 1;
+      final name = (m['name'] as String?)?.trim() ?? '';
+      if (name.isEmpty) continue;
+      final role = ProfileRole.parse(m['role'] as String?);
+      if (oldId == 1 || role == ProfileRole.primary) {
+        profileMap[oldId] = 1;
+        continue;
+      }
+      final match = existingProfiles.where(
+        (p) => p.name.toLowerCase() == name.toLowerCase() && p.role == role,
+      );
+      if (match.isNotEmpty) {
+        profileMap[oldId] = match.first.id;
+        continue;
+      }
+      if (existingProfiles.length >= ContentRepo.maxProfiles) continue;
+      final created = r.saveProfile(UserProfile(
+        id: 0,
+        name: name,
+        role: role,
+        themeIndex: (m['themeIndex'] as int?) ?? 0,
+        kidsRestricted: (m['kidsRestricted'] as bool?) ?? (role == ProfileRole.kids),
+      ));
+      existingProfiles.add(created);
+      profileMap[oldId] = created.id;
+    }
 
     for (final raw in (j['servers'] as List? ?? const [])) {
       final m = raw as Map<String, dynamic>;
@@ -51,9 +84,10 @@ class BackupService {
         final f = raw as Map<String, dynamic>;
         final sid = idMap[f['server_id'] as int];
         if (sid == null) continue;
+        final pid = profileMap[(f['profile_id'] as int?) ?? 1] ?? 1;
         r.db.execute(
-            'INSERT OR IGNORE INTO favorites(server_id,section,ext_id,added_ts) VALUES(?,?,?,?)',
-            [sid, f['section'], f['ext_id'], f['added_ts']]);
+            'INSERT OR IGNORE INTO favorites(profile_id,server_id,section,ext_id,added_ts) VALUES(?,?,?,?,?)',
+            [pid, sid, f['section'], f['ext_id'], f['added_ts']]);
       }
       for (final raw in (j['categoryPrefs'] as List? ?? const [])) {
         final p = raw as Map<String, dynamic>;
@@ -68,10 +102,11 @@ class BackupService {
         final watched = raw as Map<String, dynamic>;
         final sid = idMap[watched['server_id'] as int];
         if (sid == null) continue;
+        final pid = profileMap[(watched['profile_id'] as int?) ?? 1] ?? 1;
         r.db.execute(
-          'INSERT OR REPLACE INTO watched_episodes(server_id,series_key,episode_id,watched_ts) '
-          'VALUES(?,?,?,?)',
-          [sid, watched['series_key'], watched['episode_id'], watched['watched_ts']],
+          'INSERT OR REPLACE INTO watched_episodes(profile_id,server_id,series_key,episode_id,watched_ts) '
+          'VALUES(?,?,?,?,?)',
+          [pid, sid, watched['series_key'], watched['episode_id'], watched['watched_ts']],
         );
       }
       r.db.execute('COMMIT');

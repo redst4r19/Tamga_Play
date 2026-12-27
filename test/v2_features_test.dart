@@ -1,0 +1,458 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:iptv_player/core/cloud_sync.dart';
+import 'package:iptv_player/core/db/app_database.dart';
+import 'package:iptv_player/core/models.dart';
+import 'package:iptv_player/core/settings.dart';
+import 'package:iptv_player/core/tamga_themes.dart';
+import 'package:iptv_player/data/catalog_writer.dart';
+import 'package:iptv_player/data/content_repository.dart';
+import 'package:iptv_player/features/common/widgets.dart';
+import 'package:iptv_player/features/discover/discover_page.dart';
+import 'package:iptv_player/features/settings/backup_service.dart';
+import 'package:sqlite3/sqlite3.dart' show sqlite3;
+
+void main() {
+  test('v4 to v5 migration preserves existing user data under Ana Profil', () {
+    final dir = Directory.systemTemp.createTempSync('tamga-v4-migration-');
+    final path = '${dir.path}/v4.db';
+    final oldDb = sqlite3.open(path);
+    oldDb.execute('''
+      CREATE TABLE servers(
+        id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, type TEXT NOT NULL,
+        url TEXT, username TEXT, password TEXT, file_path TEXT, epg_url TEXT,
+        last_sync INTEGER NOT NULL DEFAULT 0);
+      CREATE TABLE categories(
+        id INTEGER PRIMARY KEY AUTOINCREMENT, server_id INTEGER NOT NULL, section TEXT NOT NULL,
+        ext_id TEXT NOT NULL, name TEXT NOT NULL, icon_url TEXT,
+        is_tr INTEGER NOT NULL DEFAULT 0, src_index INTEGER NOT NULL DEFAULT 0,
+        UNIQUE(server_id, section, ext_id));
+      CREATE TABLE category_prefs(
+        server_id INTEGER NOT NULL, section TEXT NOT NULL, ext_id TEXT NOT NULL,
+        sort_order INTEGER, hidden INTEGER NOT NULL DEFAULT 0, locked INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY(server_id, section, ext_id));
+      CREATE VIEW v_categories AS
+        SELECT c.id, c.server_id, c.section, c.ext_id, c.name, c.icon_url, c.is_tr, c.src_index,
+               p.sort_order AS sort_order, COALESCE(p.hidden,0) AS hidden, COALESCE(p.locked,0) AS locked
+        FROM categories c LEFT JOIN category_prefs p
+          ON p.server_id=c.server_id AND p.section=c.section AND p.ext_id=c.ext_id;
+      CREATE TABLE items(
+        id INTEGER PRIMARY KEY AUTOINCREMENT, server_id INTEGER NOT NULL, section TEXT NOT NULL,
+        ext_id TEXT NOT NULL, category_id INTEGER NOT NULL, name TEXT NOT NULL, name_norm TEXT NOT NULL,
+        logo TEXT, stream_url TEXT, epg_id TEXT, ext TEXT,
+        added_ts INTEGER NOT NULL DEFAULT 0, rating REAL NOT NULL DEFAULT 0,
+        play_count INTEGER NOT NULL DEFAULT 0, last_seen INTEGER NOT NULL DEFAULT 0,
+        series_key TEXT, season_no INTEGER, episode_no INTEGER, headers_json TEXT,
+        UNIQUE(server_id, section, ext_id));
+      CREATE TABLE favorites(
+        server_id INTEGER NOT NULL, section TEXT NOT NULL, ext_id TEXT NOT NULL,
+        added_ts INTEGER NOT NULL, PRIMARY KEY(server_id, section, ext_id));
+      CREATE TABLE history(
+        server_id INTEGER NOT NULL, section TEXT NOT NULL, ext_id TEXT NOT NULL,
+        watched_ts INTEGER NOT NULL, ep_title TEXT, PRIMARY KEY(server_id, section, ext_id));
+      CREATE TABLE progress(
+        key TEXT PRIMARY KEY, position_ms INTEGER NOT NULL, duration_ms INTEGER NOT NULL,
+        updated INTEGER NOT NULL);
+      CREATE TABLE watched_episodes(
+        server_id INTEGER NOT NULL, series_key TEXT NOT NULL, episode_id TEXT NOT NULL,
+        watched_ts INTEGER NOT NULL, PRIMARY KEY(server_id, series_key, episode_id));
+      CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT);
+
+      INSERT INTO settings(key,value) VALUES('theme_index','3');
+      INSERT INTO servers(id,name,type,url) VALUES(1,'Test','m3uUrl','https://example.test/list.m3u');
+      INSERT INTO favorites(server_id,section,ext_id,added_ts) VALUES(1,'movie','m1',1000);
+      INSERT INTO history(server_id,section,ext_id,watched_ts) VALUES(1,'movie','m1',2000);
+      INSERT INTO progress(key,position_ms,duration_ms,updated) VALUES('1|movie|m1',120000,3600000,3000);
+      INSERT INTO watched_episodes(server_id,series_key,episode_id,watched_ts) VALUES(1,'dizi','e1',4000);
+      PRAGMA user_version=4;
+    ''');
+    oldDb.dispose();
+
+    final upgraded = AppDb.openAt(path);
+    try {
+      expect(upgraded.select('PRAGMA user_version').single.columnAt(0), 5);
+      final repo = ContentRepo(upgraded);
+      expect(repo.activeProfileId, 1);
+      expect(repo.activeProfile().name, 'Ana Profil');
+      expect(repo.activeProfile().themeIndex, 3);
+      expect(repo.profiles().length, 3);
+      expect(repo.progress('1|movie|m1')?.pos, 120000);
+      expect(repo.isEpisodeWatched(1, 'dizi', 'e1'), isTrue);
+      expect(repo.allFavorites(profileId: 1).length, 1);
+    } finally {
+      upgraded.dispose();
+      dir.deleteSync(recursive: true);
+    }
+  });
+
+  test('Tamga Family isolates favorites, progress, themes, and kids restrictions', () {
+    final db = AppDb.openAt(':memory:');
+    try {
+      final repo = ContentRepo(db);
+      final server = repo.saveServer(const Server(
+        id: 0,
+        name: 'Provider',
+        type: SourceType.m3uUrl,
+        url: 'https://provider.test/list.m3u',
+      ));
+      final writer = CatalogWriter(db, server.id);
+      final kidsCat = writer.category(Section.movie, 'anim', 'Animasyon');
+      final adultCat = writer.category(Section.movie, 'adult', 'Yetişkin +18');
+      final lockedCat = writer.category(Section.movie, 'locked', 'Kilitli Filmler');
+      writer.item(Section.movie, kidsCat, 'm-kids', 'Çizgi Film',
+          url: 'https://provider.test/kids.mp4', added: 100);
+      writer.item(Section.movie, adultCat, 'm-adult', 'Gece Filmi',
+          url: 'https://provider.test/adult.mp4', added: 200);
+      writer.item(Section.movie, lockedCat, 'm-locked', 'Özel Film',
+          url: 'https://provider.test/locked.mp4', added: 300);
+      writer.dispose();
+
+      final lockedCategory = repo
+          .categories(server.id, Section.movie, respectProfile: false)
+          .firstWhere((c) => c.id == lockedCat);
+      repo.setLocked(lockedCategory, true);
+
+      final kidsItem = repo.page(
+        ListSpec(server.id, Section.movie, ListKind.category, kidsCat),
+        0,
+        10,
+      ).single;
+
+      // Primary profile adds favorite and progress.
+      expect(repo.toggleFav(kidsItem), isTrue);
+      repo.saveProgress(progressKeyFor(kidsItem), 90000, 600000);
+      repo.setActiveProfileTheme(4);
+      expect(repo.categories(server.id, Section.movie).length, 3);
+
+      // Switch to Kids profile (id=2).
+      final kidsProfile = repo.switchProfile(2);
+      expect(kidsProfile.kidsRestricted, isTrue);
+      expect(repo.isFav(kidsItem), isFalse);
+      expect(repo.progress(progressKeyFor(kidsItem)), isNull);
+      expect(
+        repo.categories(server.id, Section.movie).map((c) => c.name).toList(),
+        ['Animasyon'],
+      );
+      expect(repo.search(server.id, 'film').map((e) => e.extId).toList(), ['m-kids']);
+
+      // Custom profile creation and deletion protection for Ana Profil.
+      final custom = repo.saveProfile(const UserProfile(
+        id: 0,
+        name: 'Salon TV',
+        role: ProfileRole.guest,
+        themeIndex: 6,
+      ));
+      expect(custom.id, greaterThan(3));
+      expect(() => repo.deleteProfile(1), throwsStateError);
+      repo.deleteProfile(custom.id);
+      expect(repo.profiles().any((p) => p.id == custom.id), isFalse);
+
+      // Switch back to Ana Profil: theme & favorites preserved.
+      final back = repo.switchProfile(1);
+      expect(back.themeIndex, 4);
+      expect(repo.isFav(kidsItem), isTrue);
+      expect(repo.progress(progressKeyFor(kidsItem))?.pos, 90000);
+    } finally {
+      db.dispose();
+    }
+  });
+
+  testWidgets('Tamga Discover shows real provider collections and preserves series grouping',
+      (tester) async {
+    final db = AppDb.openAt(':memory:');
+    addTearDown(db.dispose);
+    final repo = ContentRepo(db);
+    final server = repo.saveServer(const Server(
+      id: 0,
+      name: 'Demo',
+      type: SourceType.m3uUrl,
+      url: 'https://demo.test/list.m3u',
+    ));
+    final writer = CatalogWriter(db, server.id);
+    final movieCat = writer.category(Section.movie, 'm', 'Filmler');
+    final seriesCat = writer.category(Section.series, 's', 'Diziler');
+    writer.item(Section.movie, movieCat, 'mov-1', 'Karanlık Gece',
+        url: 'https://demo.test/m1.mp4', added: 500, rating: 8.4);
+    writer.item(Section.movie, movieCat, 'mov-2', 'Yeni Şafak',
+        url: 'https://demo.test/m2.mp4', added: 900, rating: 7.5);
+    writer.item(Section.series, seriesCat, 'ep-1', 'Kuzey S01E01',
+        url: 'https://demo.test/s1e1.mp4', added: 700, rating: 9.0);
+    writer.item(Section.series, seriesCat, 'ep-2', 'Kuzey S01E02',
+        url: 'https://demo.test/s1e2.mp4', added: 800, rating: 9.0);
+    writer.dispose();
+
+    final mov1 = repo.search(server.id, 'Karanlık').single;
+    final seriesRep = repo
+        .page(ListSpec(server.id, Section.series, ListKind.category, seriesCat), 0, 10)
+        .single;
+    repo.toggleFav(mov1);
+    repo.saveProgress(progressKeyFor(mov1), 120000, 3600000);
+    repo.markEpisodeWatched(server.id, repo.seriesKey(seriesRep.id)!, 'ep-1');
+
+    // Verify grouped series appears once in Discover collections.
+    final recent = repo.discoverRecentlyAdded(server.id);
+    expect(recent.where((e) => e.section == Section.series).length, 1);
+
+    final unfinished = repo.discoverUnfinishedSeries(server.id);
+    expect(unfinished.length, 1);
+    expect(unfinished.single.next?.label, 'S01E02');
+
+    final unwatched = repo.discoverUnwatchedMovies(server.id);
+    expect(unwatched.map((e) => e.extId).toList(), ['mov-2']);
+
+    await tester.pumpWidget(MaterialApp(
+      theme: tamgaTheme(0),
+      home: DiscoverPage(server: server, repo: repo),
+    ));
+    await tester.pump();
+
+    expect(find.text('İzlemeye Devam Et'), findsOneWidget);
+    expect(find.text('Yarım Kalan Diziler'), findsOneWidget);
+    expect(find.byType(TamgaActionCard), findsWidgets);
+    expect(find.byType(Chip), findsNothing);
+  });
+
+  test('CloudSync excludes IPTV passwords and syncs cleanly over WebDAV across devices',
+      () async {
+    final dbA = AppDb.openAt(':memory:');
+    final dbB = AppDb.openAt(':memory:');
+    try {
+      final repoA = ContentRepo(dbA);
+      final settingsA = SettingsStore(dbA);
+      final credsA = InMemoryCloudCredentialStore();
+
+      final serverA = repoA.saveServer(const Server(
+        id: 0,
+        name: 'Ev IPTV',
+        type: SourceType.xtream,
+        url: 'https://iptv.example.com',
+        username: 'user1',
+        password: 'SUPER_SECRET_IPTV_PASSWORD',
+      ));
+      final writerA = CatalogWriter(dbA, serverA.id);
+      final catA = writerA.category(Section.movie, 'c1', 'Filmler');
+      writerA.item(Section.movie, catA, 'vod-42', 'Yıldızlar',
+          url: 'https://iptv.example.com/vod/42.mp4');
+      writerA.dispose();
+
+      final itemA = repoA.search(serverA.id, 'Yıldızlar').single;
+      repoA.toggleFav(itemA);
+      repoA.saveProgress(progressKeyFor(itemA), 240000, 3600000);
+      repoA.setActiveProfileTheme(5);
+      settingsA.liveFormat = 'm3u8';
+      PinService(settingsA).setPin('1234');
+
+      String? remotePayload;
+      String? seenAuthHeader;
+      final mockClient = MockClient((request) async {
+        seenAuthHeader = request.headers['Authorization'];
+        if (request.method == 'HEAD') {
+          return http.Response('', remotePayload == null ? 404 : 200);
+        }
+        if (request.method == 'PUT') {
+          remotePayload = request.body;
+          return http.Response('', 201);
+        }
+        if (request.method == 'GET') {
+          if (remotePayload == null) return http.Response('', 404);
+          return http.Response(remotePayload!, 200,
+              headers: {'content-type': 'application/json'});
+        }
+        return http.Response('', 405);
+      });
+
+      final syncA = CloudSyncService(
+        repo: repoA,
+        settings: settingsA,
+        credentials: credsA,
+        client: mockClient,
+      );
+      await syncA.saveConfig(
+        const CloudSyncConfig(
+          enabled: true,
+          provider: CloudProviderType.webdav,
+          endpointUrl: 'https://cloud.example.com/dav/tamga/',
+          username: 'alice',
+        ),
+        secret: 'webdav-app-pass',
+      );
+
+      final testMsg = await syncA.testConnection();
+      expect(testMsg, contains('WebDAV'));
+      expect(seenAuthHeader, startsWith('Basic '));
+
+      await syncA.push();
+      expect(remotePayload, isNotNull);
+      // Security check: IPTV password, PIN hash, and WebDAV password never leave in snapshot.
+      expect(remotePayload!, isNot(contains('SUPER_SECRET_IPTV_PASSWORD')));
+      expect(remotePayload!, isNot(contains('webdav-app-pass')));
+      expect(remotePayload!, isNot(contains('pin_hash')));
+      final decoded = jsonDecode(remotePayload!) as Map<String, dynamic>;
+      expect(decoded['includesProviderPasswords'], isFalse);
+
+      // Device B has a DIFFERENT local server_id (id=2) for the same provider.
+      final repoB = ContentRepo(dbB);
+      final settingsB = SettingsStore(dbB);
+      final credsB = InMemoryCloudCredentialStore();
+      repoB.saveServer(const Server(
+        id: 0,
+        name: 'Other Provider',
+        type: SourceType.m3uUrl,
+        url: 'https://other.example.com/list.m3u',
+      ));
+      final serverB = repoB.saveServer(const Server(
+        id: 0,
+        name: 'Salon IPTV',
+        type: SourceType.xtream,
+        url: 'https://iptv.example.com',
+        username: 'user1',
+        password: 'LOCAL_ONLY_PASSWORD',
+      ));
+      expect(serverB.id, 2);
+      final writerB = CatalogWriter(dbB, serverB.id);
+      final catB = writerB.category(Section.movie, 'c1', 'Filmler');
+      writerB.item(Section.movie, catB, 'vod-42', 'Yıldızlar',
+          url: 'https://iptv.example.com/vod/42.mp4');
+      writerB.dispose();
+
+      final syncB = CloudSyncService(
+        repo: repoB,
+        settings: settingsB,
+        credentials: credsB,
+        client: mockClient,
+      );
+      await syncB.saveConfig(
+        const CloudSyncConfig(
+          enabled: true,
+          provider: CloudProviderType.webdav,
+          endpointUrl: 'https://cloud.example.com/dav/tamga/',
+          username: 'alice',
+        ),
+        secret: 'webdav-app-pass',
+      );
+
+      final report = await syncB.pull();
+      expect(report.favoritesMerged, 1);
+      expect(report.progressMerged, 1);
+      final itemB = repoB.search(serverB.id, 'Yıldızlar').single;
+      expect(repoB.isFav(itemB), isTrue);
+      expect(repoB.progress(progressKeyFor(itemB))?.pos, 240000);
+      expect(settingsB.liveFormat, 'm3u8');
+      expect(repoB.activeProfile().themeIndex, 5);
+    } finally {
+      dbA.dispose();
+      dbB.dispose();
+    }
+  });
+
+  test('CloudSync supports Google Drive appDataFolder and OneDrive AppRoot', () async {
+    final db = AppDb.openAt(':memory:');
+    try {
+      final repo = ContentRepo(db);
+      final settings = SettingsStore(db);
+      final creds = InMemoryCloudCredentialStore();
+      String? driveBody;
+      String? oneDriveBody;
+
+      final client = MockClient((req) async {
+        final url = req.url.toString();
+        if (url.contains('googleapis.com/drive/v3/about')) {
+          return http.Response('{"user":{"displayName":"Test"}}', 200);
+        }
+        if (url.contains('googleapis.com/drive/v3/files?spaces=appDataFolder')) {
+          return http.Response(
+            driveBody == null ? '{"files":[]}' : '{"files":[{"id":"file-1","name":"tamga-play-sync.json"}]}',
+            200,
+          );
+        }
+        if (url.contains('upload/drive/v3/files') && req.method == 'POST') {
+          final raw = req.body;
+          final start = raw.indexOf('{"schemaVersion"');
+          final end = raw.lastIndexOf('}') + 1;
+          driveBody = raw.substring(start, end);
+          return http.Response('{"id":"file-1"}', 200);
+        }
+        if (url.contains('drive/v3/files/file-1?alt=media')) {
+          return http.Response(driveBody!, 200);
+        }
+        if (url.contains('graph.microsoft.com/v1.0/me/drive/special/approot:/')) {
+          if (req.method == 'PUT') {
+            oneDriveBody = req.body;
+            return http.Response('{}', 200);
+          }
+          return http.Response(oneDriveBody!, 200);
+        }
+        if (url.endsWith('special/approot')) {
+          return http.Response('{"id":"approot"}', 200);
+        }
+        return http.Response('Not found', 404);
+      });
+
+      final sync = CloudSyncService(
+        repo: repo,
+        settings: settings,
+        credentials: creds,
+        client: client,
+      );
+
+      await sync.saveConfig(
+        const CloudSyncConfig(enabled: true, provider: CloudProviderType.googleDrive),
+        secret: 'gd-oauth-token',
+      );
+      expect(await sync.testConnection(), contains('Google Drive'));
+      await sync.push();
+      final gdReport = await sync.pull();
+      expect(gdReport.profilesMerged, greaterThanOrEqualTo(1));
+
+      await sync.saveConfig(
+        const CloudSyncConfig(enabled: true, provider: CloudProviderType.oneDrive),
+        secret: 'od-oauth-token',
+      );
+      expect(await sync.testConnection(), contains('OneDrive'));
+      await sync.push();
+      final odReport = await sync.pull();
+      expect(odReport.profilesMerged, greaterThanOrEqualTo(1));
+    } finally {
+      db.dispose();
+    }
+  });
+
+  test('BackupService preserves backward compatibility with v1 JSON backups', () {
+    final db = AppDb.openAt(':memory:');
+    try {
+      final repo = ContentRepo(db);
+      final added = BackupService.import(repo, {
+        'version': 1,
+        'servers': [
+          {
+            'id': 9,
+            'name': 'Legacy Server',
+            'type': 'm3uUrl',
+            'url': 'https://legacy.test/m3u',
+          },
+        ],
+        'favorites': [
+          {'server_id': 9, 'section': 'movie', 'ext_id': 'old-1', 'added_ts': 10},
+        ],
+        'watchedEpisodes': [
+          {
+            'server_id': 9,
+            'series_key': 'show',
+            'episode_id': 'ep-1',
+            'watched_ts': 20,
+          },
+        ],
+      });
+      expect(added, 1);
+      expect(repo.allFavorites(profileId: 1).length, 1);
+      expect(repo.isEpisodeWatched(1, 'show', 'ep-1'), isTrue);
+    } finally {
+      db.dispose();
+    }
+  });
+}

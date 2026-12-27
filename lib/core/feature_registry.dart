@@ -22,9 +22,9 @@ class FeatureRegistry {
     TamgaFeature.livePreview: FeatureAvailability.available,
     TamgaFeature.subtitleStyling: FeatureAvailability.available,
     TamgaFeature.embeddedSubtitleSelection: FeatureAvailability.available,
-    TamgaFeature.cloudSync: FeatureAvailability.notImplemented,
+    TamgaFeature.cloudSync: FeatureAvailability.available,
     TamgaFeature.streamRecording: FeatureAvailability.notImplemented,
-    TamgaFeature.familyProfiles: FeatureAvailability.notImplemented,
+    TamgaFeature.familyProfiles: FeatureAvailability.available,
   };
 
   static FeatureAvailability availability(TamgaFeature feature) =>

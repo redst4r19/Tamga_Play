@@ -18,6 +18,78 @@ enum Section {
   static Section parse(String s) => Section.values.byName(s);
 }
 
+enum ProfileRole {
+  primary,
+  kids,
+  guest;
+
+  String get label => switch (this) {
+        ProfileRole.primary => 'Ana Profil',
+        ProfileRole.kids => 'Çocuk Profili',
+        ProfileRole.guest => 'Misafir',
+      };
+
+  static ProfileRole parse(String? raw) => ProfileRole.values.firstWhere(
+        (e) => e.name == raw,
+        orElse: () => ProfileRole.primary,
+      );
+}
+
+class UserProfile {
+  const UserProfile({
+    required this.id,
+    required this.name,
+    required this.role,
+    this.themeIndex = 0,
+    this.kidsRestricted = false,
+    this.createdTs = 0,
+  });
+
+  final int id;
+  final String name;
+  final ProfileRole role;
+  final int themeIndex;
+  final bool kidsRestricted;
+  final int createdTs;
+
+  bool get isPrimary => id == 1 || role == ProfileRole.primary;
+
+  factory UserProfile.fromRow(Row r) => UserProfile(
+        id: r['id'] as int,
+        name: r['name'] as String,
+        role: ProfileRole.parse(r['role'] as String?),
+        themeIndex: (r['theme_index'] as int?) ?? 0,
+        kidsRestricted: (r['kids_restricted'] as int?) == 1,
+        createdTs: (r['created_ts'] as int?) ?? 0,
+      );
+
+  UserProfile copyWith({
+    int? id,
+    String? name,
+    ProfileRole? role,
+    int? themeIndex,
+    bool? kidsRestricted,
+    int? createdTs,
+  }) =>
+      UserProfile(
+        id: id ?? this.id,
+        name: name ?? this.name,
+        role: role ?? this.role,
+        themeIndex: themeIndex ?? this.themeIndex,
+        kidsRestricted: kidsRestricted ?? this.kidsRestricted,
+        createdTs: createdTs ?? this.createdTs,
+      );
+
+  Map<String, Object?> toJson() => {
+        'id': id,
+        'name': name,
+        'role': role.name,
+        'themeIndex': themeIndex,
+        'kidsRestricted': kidsRestricted,
+        'createdTs': createdTs,
+      };
+}
+
 enum SourceType { m3uFile, m3uUrl, xtream }
 
 enum QualityProfile {

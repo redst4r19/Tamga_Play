@@ -34,8 +34,160 @@ class ContentRepo {
   final Database db;
 
   static const maxServers = 5;
+  static const maxProfiles = 8;
   static const historyLimit = 20;
   static int get _now => DateTime.now().millisecondsSinceEpoch;
+
+  static const _kidsBlockedTokens = <String>[
+    '18+',
+    '+18',
+    'adult',
+    'xxx',
+    'erotic',
+    'erotik',
+    'porn',
+    'yetiskin',
+  ];
+
+  static bool isRestrictedForKids(String categoryName) {
+    final normalized = fold(categoryName);
+    for (final token in _kidsBlockedTokens) {
+      if (normalized.contains(token)) return true;
+    }
+    return false;
+  }
+
+  // ───────────────────────── Profiller (Tamga Family) ─────────────────────────
+
+  int get activeProfileId {
+    final rows = db.select("SELECT value FROM settings WHERE key='active_profile_id'");
+    final raw = rows.isEmpty ? null : int.tryParse(rows.first['value'] as String? ?? '');
+    if (raw == null || raw <= 0) return 1;
+    final exists = db.select('SELECT 1 FROM profiles WHERE id=?', [raw]);
+    return exists.isEmpty ? 1 : raw;
+  }
+
+  UserProfile activeProfile() {
+    final id = activeProfileId;
+    final rows = db.select('SELECT * FROM profiles WHERE id=?', [id]);
+    if (rows.isEmpty) {
+      return const UserProfile(id: 1, name: 'Ana Profil', role: ProfileRole.primary);
+    }
+    return UserProfile.fromRow(rows.first);
+  }
+
+  bool get isKidsRestricted => activeProfile().kidsRestricted;
+
+  List<UserProfile> profiles() => db
+      .select('SELECT * FROM profiles ORDER BY id')
+      .map(UserProfile.fromRow)
+      .toList();
+
+  UserProfile saveProfile(UserProfile profile) {
+    final trimmed = profile.name.trim();
+    if (trimmed.isEmpty) {
+      throw ArgumentError('Profil adı boş olamaz.');
+    }
+    if (profile.id == 0) {
+      final count = db.select('SELECT COUNT(*) FROM profiles').first.columnAt(0) as int;
+      if (count >= maxProfiles) {
+        throw StateError('En fazla $maxProfiles profil oluşturulabilir.');
+      }
+      final createdTs = profile.createdTs > 0 ? profile.createdTs : _now;
+      db.execute(
+        'INSERT INTO profiles(name,role,theme_index,kids_restricted,created_ts) VALUES(?,?,?,?,?)',
+        [
+          trimmed,
+          profile.role.name,
+          profile.themeIndex,
+          profile.kidsRestricted ? 1 : 0,
+          createdTs,
+        ],
+      );
+      return profile.copyWith(
+        id: db.lastInsertRowId,
+        name: trimmed,
+        createdTs: createdTs,
+      );
+    }
+    db.execute(
+      'UPDATE profiles SET name=?,role=?,theme_index=?,kids_restricted=? WHERE id=?',
+      [
+        trimmed,
+        profile.id == 1 ? ProfileRole.primary.name : profile.role.name,
+        profile.themeIndex,
+        profile.id == 1 ? 0 : (profile.kidsRestricted ? 1 : 0),
+        profile.id,
+      ],
+    );
+    if (profile.id == activeProfileId) {
+      db.execute(
+        "INSERT OR REPLACE INTO settings(key,value) VALUES('theme_index',?)",
+        ['${profile.themeIndex}'],
+      );
+    }
+    return profile.copyWith(name: trimmed);
+  }
+
+  UserProfile switchProfile(int profileId) {
+    final rows = db.select('SELECT * FROM profiles WHERE id=?', [profileId]);
+    if (rows.isEmpty) {
+      throw StateError('Profil bulunamadı: $profileId');
+    }
+    final target = UserProfile.fromRow(rows.first);
+    db.execute(
+      "INSERT OR REPLACE INTO settings(key,value) VALUES('active_profile_id',?)",
+      ['${target.id}'],
+    );
+    db.execute(
+      "INSERT OR REPLACE INTO settings(key,value) VALUES('theme_index',?)",
+      ['${target.themeIndex}'],
+    );
+    return target;
+  }
+
+  void setActiveProfileTheme(int themeIndex) {
+    final pid = activeProfileId;
+    db.execute('UPDATE profiles SET theme_index=? WHERE id=?', [themeIndex, pid]);
+    db.execute(
+      "INSERT OR REPLACE INTO settings(key,value) VALUES('theme_index',?)",
+      ['$themeIndex'],
+    );
+  }
+
+  void deleteProfile(int profileId) {
+    if (profileId == 1) {
+      throw StateError('Ana profil silinemez.');
+    }
+    db.execute('BEGIN');
+    try {
+      for (final t in ['favorites', 'history', 'progress', 'watched_episodes']) {
+        db.execute('DELETE FROM $t WHERE profile_id=?', [profileId]);
+      }
+      db.execute('DELETE FROM profiles WHERE id=?', [profileId]);
+      if (activeProfileId == profileId) {
+        db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('active_profile_id','1')");
+      }
+      db.execute('COMMIT');
+    } catch (_) {
+      db.execute('ROLLBACK');
+      rethrow;
+    }
+  }
+
+  String _categoryVisibilitySql(String alias) {
+    if (!isKidsRestricted) return '$alias.hidden=0';
+    return "$alias.hidden=0 AND $alias.locked=0 "
+        "AND LOWER($alias.name) NOT LIKE '%18+%' "
+        "AND LOWER($alias.name) NOT LIKE '%+18%' "
+        "AND LOWER($alias.name) NOT LIKE '%adult%' "
+        "AND LOWER($alias.name) NOT LIKE '%xxx%' "
+        "AND LOWER($alias.name) NOT LIKE '%erotic%' "
+        "AND LOWER($alias.name) NOT LIKE '%erotik%' "
+        "AND LOWER($alias.name) NOT LIKE '%porn%' "
+        "AND LOWER($alias.name) NOT LIKE '%yetiskin%' "
+        "AND LOWER($alias.name) NOT LIKE '%yetişkin%'";
+  }
 
   // ───────────────────────── Sunucular ─────────────────────────
 
@@ -81,13 +233,20 @@ class ContentRepo {
   // ───────────────────────── Kategoriler ─────────────────────────
 
   /// Sıralama: önce kullanıcının elle dizdikleri, sonra TR kategorileri, sonra sunucu sırası.
-  List<Category> categories(int serverId, Section s, {bool hidden = false}) => db
-      .select(
-          'SELECT * FROM v_categories WHERE server_id=? AND section=? AND hidden=? '
-          'ORDER BY (sort_order IS NULL), sort_order, is_tr DESC, src_index',
-          [serverId, s.name, hidden ? 1 : 0])
-      .map(Category.fromRow)
-      .toList();
+  List<Category> categories(int serverId, Section s, {bool hidden = false, bool respectProfile = true}) {
+    final rows = db
+        .select(
+            'SELECT * FROM v_categories WHERE server_id=? AND section=? AND hidden=? '
+            'ORDER BY (sort_order IS NULL), sort_order, is_tr DESC, src_index',
+            [serverId, s.name, hidden ? 1 : 0])
+        .map(Category.fromRow)
+        .toList();
+    if (!respectProfile || hidden || !isKidsRestricted) return rows;
+    return [
+      for (final c in rows)
+        if (!c.locked && !isRestrictedForKids(c.name)) c,
+    ];
+  }
 
   void _pref(List<Category> cats, String col, Object? Function(int, Category) value) {
     final st = db.prepare(
@@ -125,21 +284,26 @@ class ContentRepo {
 
   bool isEpisodeWatched(int serverId, String seriesKey, String episodeId) =>
       db.select(
-        'SELECT 1 FROM watched_episodes WHERE server_id=? AND series_key=? AND episode_id=?',
-        [serverId, seriesKey, episodeId],
+        'SELECT 1 FROM watched_episodes WHERE profile_id=? AND server_id=? AND series_key=? AND episode_id=?',
+        [activeProfileId, serverId, seriesKey, episodeId],
       ).isNotEmpty;
 
   void markEpisodeWatched(int serverId, String seriesKey, String episodeId) =>
       db.execute(
-        'INSERT INTO watched_episodes(server_id,series_key,episode_id,watched_ts) VALUES(?,?,?,?) '
-        'ON CONFLICT(server_id,series_key,episode_id) DO UPDATE SET watched_ts=excluded.watched_ts',
-        [serverId, seriesKey, episodeId, _now],
+        'INSERT INTO watched_episodes(profile_id,server_id,series_key,episode_id,watched_ts) VALUES(?,?,?,?,?) '
+        'ON CONFLICT(profile_id,server_id,series_key,episode_id) DO UPDATE SET watched_ts=excluded.watched_ts',
+        [activeProfileId, serverId, seriesKey, episodeId, _now],
       );
 
-  List<Map<String, Object?>> allWatchedEpisodes() => [
-        for (final row in db.select(
-          'SELECT server_id,series_key,episode_id,watched_ts FROM watched_episodes',
-        ))
+  List<Map<String, Object?>> allWatchedEpisodes({int? profileId}) => [
+        for (final row in profileId == null
+            ? db.select(
+                'SELECT profile_id,server_id,series_key,episode_id,watched_ts FROM watched_episodes',
+              )
+            : db.select(
+                'SELECT profile_id,server_id,series_key,episode_id,watched_ts FROM watched_episodes WHERE profile_id=?',
+                [profileId],
+              ))
           Map.of(row),
       ];
 
@@ -150,14 +314,15 @@ class ContentRepo {
     final info = db.select('SELECT series_key FROM items WHERE id=?', [item.id]);
     if (info.isEmpty || info.first['series_key'] == null) return null;
     final key = info.first['series_key'] as String;
+    final pid = activeProfileId;
     final anchor = db.select(
       'SELECT w.season_no AS s, w.episode_no AS e FROM items w '
-      'JOIN watched_episodes we ON we.server_id=w.server_id AND we.series_key=w.series_key '
+      'JOIN watched_episodes we ON we.profile_id=? AND we.server_id=w.server_id AND we.series_key=w.series_key '
       'AND we.episode_id=w.ext_id '
       "WHERE w.server_id=? AND w.category_id=? AND w.series_key=? AND w.section='series' "
       'AND w.season_no IS NOT NULL AND w.episode_no IS NOT NULL '
       'ORDER BY w.season_no DESC, w.episode_no DESC LIMIT 1',
-      [item.serverId, item.categoryId, key],
+      [pid, item.serverId, item.categoryId, key],
     );
     if (anchor.isEmpty) return null;
     final rows = db.select(
@@ -165,10 +330,10 @@ class ContentRepo {
       "WHERE n.server_id=? AND n.category_id=? AND n.series_key=? AND n.section='series' "
       'AND n.season_no IS NOT NULL AND n.episode_no IS NOT NULL '
       'AND (n.season_no>? OR (n.season_no=? AND n.episode_no>?)) '
-      'AND NOT EXISTS (SELECT 1 FROM watched_episodes nw WHERE nw.server_id=n.server_id '
+      'AND NOT EXISTS (SELECT 1 FROM watched_episodes nw WHERE nw.profile_id=? AND nw.server_id=n.server_id '
       'AND nw.series_key=n.series_key AND nw.episode_id=n.ext_id) '
       'ORDER BY n.season_no, n.episode_no, n.id LIMIT 1',
-      [item.serverId, item.categoryId, key, anchor.first['s'], anchor.first['s'], anchor.first['e']],
+      [item.serverId, item.categoryId, key, anchor.first['s'], anchor.first['s'], anchor.first['e'], pid],
     );
     if (rows.isEmpty) return null;
     final r = rows.first;
@@ -186,6 +351,8 @@ class ContentRepo {
 
   ({String from, String order, List<Object?> args, int cap}) _parts(ListSpec s) {
     final base = [s.serverId, s.section.name];
+    final pid = activeProfileId;
+    final vis = _categoryVisibilitySql('c');
     switch (s.kind) {
       case ListKind.category:
         return (from: 'FROM items i WHERE i.category_id=?', order: 'i.id', args: [s.categoryId], cap: 1 << 30);
@@ -205,7 +372,7 @@ class ContentRepo {
         );
       case ListKind.recent:
         return (
-          from: 'FROM items i JOIN v_categories c ON c.id=i.category_id AND c.hidden=0 '
+          from: 'FROM items i JOIN v_categories c ON c.id=i.category_id AND $vis '
               'WHERE i.server_id=? AND i.section=?',
           order: 'i.added_ts DESC, i.id DESC',
           args: base,
@@ -216,7 +383,7 @@ class ContentRepo {
         // en çok izlenen içerikler.
         return (
           from: 'FROM items i WHERE i.category_id IN ('
-              'SELECT i2.category_id FROM items i2 JOIN v_categories c ON c.id=i2.category_id AND c.hidden=0 '
+              'SELECT i2.category_id FROM items i2 JOIN v_categories c ON c.id=i2.category_id AND $vis '
               'WHERE i2.server_id=? AND i2.section=? GROUP BY i2.category_id '
               'ORDER BY SUM(i2.play_count) DESC, AVG(i2.rating) DESC LIMIT 5)',
           order: 'i.play_count DESC, i.rating DESC, i.id DESC',
@@ -225,19 +392,19 @@ class ContentRepo {
         );
       case ListKind.continueWatching:
         return (
-          from: 'FROM items i JOIN v_categories c ON c.id=i.category_id AND c.hidden=0 '
+          from: 'FROM items i JOIN v_categories c ON c.id=i.category_id AND $vis '
               'WHERE i.server_id=? AND i.section=? AND (EXISTS ('
-              'SELECT 1 FROM progress p WHERE '
+              'SELECT 1 FROM progress p WHERE p.profile_id=? AND ('
               "(p.key = (CAST(i.server_id AS TEXT) || '|' || i.section || '|' || i.ext_id) "
               "OR (i.section='series' AND substr(p.key,1,length(CAST(i.server_id AS TEXT) || '|' || i.section || '|' || i.ext_id || '|')) = (CAST(i.server_id AS TEXT) || '|' || i.section || '|' || i.ext_id || '|')) "
               "OR (i.section='series' AND i.series_key IS NOT NULL AND EXISTS ("
               'SELECT 1 FROM items j WHERE j.server_id=i.server_id AND j.category_id=i.category_id '
-              'AND j.series_key=i.series_key AND p.key=(CAST(j.server_id AS TEXT) || \'|\' || j.section || \'|\' || j.ext_id)))) '
+              'AND j.series_key=i.series_key AND p.key=(CAST(j.server_id AS TEXT) || \'|\' || j.section || \'|\' || j.ext_id))))) '
               'AND p.position_ms>30000 AND p.duration_ms>0 '
               'AND p.position_ms < p.duration_ms*0.95) '
               // A finished episode keeps the series listed while a later episode is unwatched.
               "OR (i.section='series' AND i.series_key IS NOT NULL AND EXISTS ("
-              'SELECT 1 FROM items w JOIN watched_episodes we ON we.server_id=w.server_id '
+              'SELECT 1 FROM items w JOIN watched_episodes we ON we.profile_id=? AND we.server_id=w.server_id '
               'AND we.series_key=w.series_key AND we.episode_id=w.ext_id '
               'JOIN items n ON n.server_id=w.server_id AND n.category_id=w.category_id '
               'AND n.series_key=w.series_key AND n.section=\'series\' '
@@ -245,26 +412,28 @@ class ContentRepo {
               'AND (n.season_no>w.season_no OR (n.season_no=w.season_no AND n.episode_no>w.episode_no)) '
               'WHERE w.server_id=i.server_id AND w.category_id=i.category_id AND w.series_key=i.series_key '
               'AND w.section=\'series\' AND NOT EXISTS ('
-              'SELECT 1 FROM watched_episodes nw WHERE nw.server_id=n.server_id '
+              'SELECT 1 FROM watched_episodes nw WHERE nw.profile_id=? AND nw.server_id=n.server_id '
               'AND nw.series_key=n.series_key AND nw.episode_id=n.ext_id))))',
           order: 'i.id DESC',
-          args: base,
+          args: [...base, pid, pid, pid],
           cap: 200,
         );
       case ListKind.favorites:
         return (
           from: 'FROM favorites f JOIN items i ON i.server_id=f.server_id AND i.section=f.section '
-              'AND i.ext_id=f.ext_id WHERE f.server_id=? AND f.section=?',
+              'AND i.ext_id=f.ext_id JOIN v_categories c ON c.id=i.category_id AND $vis '
+              'WHERE f.profile_id=? AND f.server_id=? AND f.section=?',
           order: 'f.added_ts DESC',
-          args: base,
+          args: [pid, ...base],
           cap: 1 << 30,
         );
       case ListKind.history:
         return (
           from: 'FROM history h JOIN items i ON i.server_id=h.server_id AND i.section=h.section '
-              'AND i.ext_id=h.ext_id WHERE h.server_id=? AND h.section=?',
+              'AND i.ext_id=h.ext_id JOIN v_categories c ON c.id=i.category_id AND $vis '
+              'WHERE h.profile_id=? AND h.server_id=? AND h.section=?',
           order: 'h.watched_ts DESC',
-          args: base,
+          args: [pid, ...base],
           cap: historyLimit,
         );
     }
@@ -300,43 +469,49 @@ class ContentRepo {
   // ───────────────────────── Favoriler ─────────────────────────
 
   bool isFav(MediaItem i) => db.select(
-          'SELECT 1 FROM favorites WHERE server_id=? AND section=? AND ext_id=?',
-          [i.serverId, i.section.name, i.extId]).isNotEmpty;
+          'SELECT 1 FROM favorites WHERE profile_id=? AND server_id=? AND section=? AND ext_id=?',
+          [activeProfileId, i.serverId, i.section.name, i.extId]).isNotEmpty;
 
   /// Tek tıkla ekle/çıkar. Yeni durumu döndürür.
   bool toggleFav(MediaItem i) {
-    final k = [i.serverId, i.section.name, i.extId];
+    final k = [activeProfileId, i.serverId, i.section.name, i.extId];
     if (isFav(i)) {
-      db.execute('DELETE FROM favorites WHERE server_id=? AND section=? AND ext_id=?', k);
+      db.execute(
+          'DELETE FROM favorites WHERE profile_id=? AND server_id=? AND section=? AND ext_id=?', k);
       return false;
     }
-    db.execute('INSERT INTO favorites(server_id,section,ext_id,added_ts) VALUES(?,?,?,?)', [...k, _now]);
+    db.execute(
+        'INSERT INTO favorites(profile_id,server_id,section,ext_id,added_ts) VALUES(?,?,?,?,?)',
+        [...k, _now]);
     return true;
   }
 
   // ───────────────────────── Geçmiş (en fazla 20) ─────────────────────────
 
   void addHistory(MediaItem i, {String? epTitle}) {
-    final k = [i.serverId, i.section.name, i.extId];
+    final pid = activeProfileId;
+    final k = [pid, i.serverId, i.section.name, i.extId];
     db.execute(
-        'INSERT INTO history(server_id,section,ext_id,watched_ts,ep_title) VALUES(?,?,?,?,?) '
-        'ON CONFLICT(server_id,section,ext_id) DO UPDATE SET watched_ts=excluded.watched_ts, ep_title=excluded.ep_title',
+        'INSERT INTO history(profile_id,server_id,section,ext_id,watched_ts,ep_title) VALUES(?,?,?,?,?,?) '
+        'ON CONFLICT(profile_id,server_id,section,ext_id) DO UPDATE SET watched_ts=excluded.watched_ts, ep_title=excluded.ep_title',
         [...k, _now, epTitle]);
     // 20'yi aşınca en eski kayıt otomatik düşer.
     db.execute(
-        'DELETE FROM history WHERE server_id=? AND section=? AND ext_id NOT IN '
-        '(SELECT ext_id FROM history WHERE server_id=? AND section=? ORDER BY watched_ts DESC LIMIT ?)',
-        [i.serverId, i.section.name, i.serverId, i.section.name, historyLimit]);
+        'DELETE FROM history WHERE profile_id=? AND server_id=? AND section=? AND ext_id NOT IN '
+        '(SELECT ext_id FROM history WHERE profile_id=? AND server_id=? AND section=? ORDER BY watched_ts DESC LIMIT ?)',
+        [pid, i.serverId, i.section.name, pid, i.serverId, i.section.name, historyLimit]);
     db.execute('UPDATE items SET play_count=play_count+1 WHERE id=?', [i.id]); // Trendler için
   }
 
   /// Favoriler/Son izlenenler listesinden seçilenleri sil.
   void removeFromList(ListKind kind, Iterable<MediaItem> items) {
+    final pid = activeProfileId;
     final t = kind == ListKind.favorites ? 'favorites' : 'history';
-    final st = db.prepare('DELETE FROM $t WHERE server_id=? AND section=? AND ext_id=?');
+    final st = db.prepare(
+        'DELETE FROM $t WHERE profile_id=? AND server_id=? AND section=? AND ext_id=?');
     db.execute('BEGIN');
     for (final i in items) {
-      st.execute([i.serverId, i.section.name, i.extId]);
+      st.execute([pid, i.serverId, i.section.name, i.extId]);
     }
     db.execute('COMMIT');
     st.dispose();
@@ -344,21 +519,127 @@ class ContentRepo {
 
   /// "Tümünü temizle".
   void clearList(ListSpec s) => db.execute(
-      'DELETE FROM ${s.kind == ListKind.favorites ? 'favorites' : 'history'} WHERE server_id=? AND section=?',
-      [s.serverId, s.section.name]);
+      'DELETE FROM ${s.kind == ListKind.favorites ? 'favorites' : 'history'} WHERE profile_id=? AND server_id=? AND section=?',
+      [activeProfileId, s.serverId, s.section.name]);
 
   // ───────────────────────── Kaldığın yerden devam ─────────────────────────
 
   void saveProgress(String key, int posMs, int durMs) => db.execute(
-      'INSERT OR REPLACE INTO progress(key,position_ms,duration_ms,updated) VALUES(?,?,?,?)',
-      [key, posMs, durMs, _now]);
+      'INSERT OR REPLACE INTO progress(profile_id,key,position_ms,duration_ms,updated) VALUES(?,?,?,?,?)',
+      [activeProfileId, key, posMs, durMs, _now]);
 
-  void clearProgress(String key) => db.execute('DELETE FROM progress WHERE key=?', [key]);
+  void clearProgress(String key) => db.execute(
+      'DELETE FROM progress WHERE profile_id=? AND key=?', [activeProfileId, key]);
 
   ({int pos, int dur})? progress(String key) {
-    final r = db.select('SELECT position_ms,duration_ms FROM progress WHERE key=?', [key]);
+    final r = db.select(
+        'SELECT position_ms,duration_ms FROM progress WHERE profile_id=? AND key=?',
+        [activeProfileId, key]);
     if (r.isEmpty) return null;
     return (pos: r.first['position_ms'] as int, dur: r.first['duration_ms'] as int);
+  }
+
+  // ───────────────────────── Tamga Discover koleksiyonları ─────────────────────────
+
+  static const _seriesRepresentativeSql =
+      "(i.section != 'series' OR i.series_key IS NULL OR i.id=(SELECT MIN(j.id) FROM items j "
+      "WHERE j.server_id=i.server_id AND j.section='series' AND j.category_id=i.category_id AND j.series_key=i.series_key))";
+
+  List<MediaItem> discoverContinueWatching(int serverId, {int limit = 15}) {
+    final movies = page(ListSpec(serverId, Section.movie, ListKind.continueWatching), 0, limit);
+    final series = page(ListSpec(serverId, Section.series, ListKind.continueWatching), 0, limit);
+    final combined = <MediaItem>[...movies, ...series];
+    combined.sort((a, b) => b.id.compareTo(a.id));
+    return combined.length > limit ? combined.sublist(0, limit) : combined;
+  }
+
+  List<({MediaItem item, NextEpisode? next})> discoverUnfinishedSeries(int serverId, {int limit = 15}) {
+    final series = page(ListSpec(serverId, Section.series, ListKind.continueWatching), 0, limit);
+    return [for (final item in series) (item: item, next: nextEpisode(item))];
+  }
+
+  List<MediaItem> discoverNewEpisodes(int serverId, {int limit = 15}) {
+    final pid = activeProfileId;
+    final vis = _categoryVisibilitySql('c');
+    return db
+        .select(
+          'SELECT i.* FROM items i '
+          'JOIN v_categories c ON c.id=i.category_id AND $vis '
+          "WHERE i.server_id=? AND i.section='series' AND $_seriesRepresentativeSql "
+          'ORDER BY '
+          '(EXISTS(SELECT 1 FROM favorites f WHERE f.profile_id=? AND f.server_id=i.server_id '
+          "AND f.section='series' AND f.ext_id=i.ext_id) "
+          'OR EXISTS(SELECT 1 FROM watched_episodes we WHERE we.profile_id=? AND we.server_id=i.server_id '
+          'AND i.series_key IS NOT NULL AND we.series_key=i.series_key)) DESC, '
+          'COALESCE((SELECT MAX(e.added_ts) FROM items e WHERE e.server_id=i.server_id '
+          "AND e.section='series' AND e.category_id=i.category_id AND e.series_key=i.series_key), i.added_ts) DESC, "
+          'i.id DESC LIMIT ?',
+          [serverId, pid, pid, limit],
+        )
+        .map(MediaItem.fromRow)
+        .toList();
+  }
+
+  List<MediaItem> discoverRecentlyAdded(int serverId, {int limit = 20}) {
+    final vis = _categoryVisibilitySql('c');
+    return db
+        .select(
+          'SELECT i.* FROM items i '
+          'JOIN v_categories c ON c.id=i.category_id AND $vis '
+          "WHERE i.server_id=? AND i.section IN ('movie','series') AND $_seriesRepresentativeSql "
+          'ORDER BY i.added_ts DESC, i.id DESC LIMIT ?',
+          [serverId, limit],
+        )
+        .map(MediaItem.fromRow)
+        .toList();
+  }
+
+  List<MediaItem> discoverTamgaTrends(int serverId, {int limit = 20}) {
+    final vis = _categoryVisibilitySql('c');
+    return db
+        .select(
+          'SELECT i.* FROM items i '
+          'JOIN v_categories c ON c.id=i.category_id AND $vis '
+          "WHERE i.server_id=? AND i.section IN ('movie','series') AND $_seriesRepresentativeSql "
+          'ORDER BY i.play_count DESC, i.rating DESC, i.id DESC LIMIT ?',
+          [serverId, limit],
+        )
+        .map(MediaItem.fromRow)
+        .toList();
+  }
+
+  List<MediaItem> discoverFavorites(int serverId, {int limit = 20}) {
+    final vis = _categoryVisibilitySql('c');
+    return db
+        .select(
+          'SELECT i.* FROM favorites f '
+          'JOIN items i ON i.server_id=f.server_id AND i.section=f.section AND i.ext_id=f.ext_id '
+          'JOIN v_categories c ON c.id=i.category_id AND $vis '
+          "WHERE f.profile_id=? AND f.server_id=? AND f.section IN ('movie','series') AND $_seriesRepresentativeSql "
+          'ORDER BY f.added_ts DESC LIMIT ?',
+          [activeProfileId, serverId, limit],
+        )
+        .map(MediaItem.fromRow)
+        .toList();
+  }
+
+  List<MediaItem> discoverUnwatchedMovies(int serverId, {int limit = 20}) {
+    final pid = activeProfileId;
+    final vis = _categoryVisibilitySql('c');
+    return db
+        .select(
+          'SELECT i.* FROM items i '
+          'JOIN v_categories c ON c.id=i.category_id AND $vis '
+          "WHERE i.server_id=? AND i.section='movie' "
+          'AND NOT EXISTS(SELECT 1 FROM history h WHERE h.profile_id=? AND h.server_id=i.server_id '
+          "AND h.section='movie' AND h.ext_id=i.ext_id) "
+          'AND NOT EXISTS(SELECT 1 FROM progress p WHERE p.profile_id=? '
+          "AND p.key=(CAST(i.server_id AS TEXT) || '|movie|' || i.ext_id) AND p.position_ms>30000) "
+          'ORDER BY i.rating DESC, i.added_ts DESC, i.id DESC LIMIT ?',
+          [serverId, pid, pid, limit],
+        )
+        .map(MediaItem.fromRow)
+        .toList();
   }
 
   // ───────────────────────── Arama ─────────────────────────
@@ -367,25 +648,31 @@ class ContentRepo {
       '%${fold(q).replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_')}%';
 
   /// Yazdıkça filtreleyen arama. (Çok büyük listelerde FTS5'e geçilebilir.)
-  List<MediaItem> search(int serverId, String q, {Section? section, int limit = 40}) => db
-      .select(
-          'SELECT i.* FROM items i JOIN v_categories c ON c.id=i.category_id AND c.hidden=0 '
-          "WHERE i.server_id=? AND i.name_norm LIKE ? ESCAPE '\\' "
-          '${section == null ? '' : 'AND i.section=?'} LIMIT ?',
-          [serverId, _like(q), if (section != null) section.name, limit])
-      .map(MediaItem.fromRow)
-      .toList();
+  List<MediaItem> search(int serverId, String q, {Section? section, int limit = 40}) {
+    final vis = _categoryVisibilitySql('c');
+    return db
+        .select(
+            'SELECT i.* FROM items i JOIN v_categories c ON c.id=i.category_id AND $vis '
+            "WHERE i.server_id=? AND i.name_norm LIKE ? ESCAPE '\\' "
+            '${section == null ? '' : 'AND i.section=?'} LIMIT ?',
+            [serverId, _like(q), if (section != null) section.name, limit])
+        .map(MediaItem.fromRow)
+        .toList();
+  }
 
-  List<({EpgProgram program, MediaItem channel})> epgSearch(int serverId, String q, {int limit = 30}) =>
-      db
-          .select(
-              'SELECT e.start_ts, e.end_ts, e.title, e.descr, i.* FROM epg e '
-              'JOIN items i ON i.server_id=e.server_id AND i.epg_id=e.channel AND i.section=\'live\' '
-              "WHERE e.server_id=? AND e.title_norm LIKE ? ESCAPE '\\' AND e.end_ts>? "
-              'ORDER BY e.start_ts LIMIT ?',
-              [serverId, _like(q), _now ~/ 1000, limit])
-          .map((r) => (program: EpgProgram.fromRow(r), channel: MediaItem.fromRow(r)))
-          .toList();
+  List<({EpgProgram program, MediaItem channel})> epgSearch(int serverId, String q, {int limit = 30}) {
+    final vis = _categoryVisibilitySql('c');
+    return db
+        .select(
+            'SELECT e.start_ts, e.end_ts, e.title, e.descr, i.* FROM epg e '
+            'JOIN items i ON i.server_id=e.server_id AND i.epg_id=e.channel AND i.section=\'live\' '
+            'JOIN v_categories c ON c.id=i.category_id AND $vis '
+            "WHERE e.server_id=? AND e.title_norm LIKE ? ESCAPE '\\' AND e.end_ts>? "
+            'ORDER BY e.start_ts LIMIT ?',
+            [serverId, _like(q), _now ~/ 1000, limit])
+        .map((r) => (program: EpgProgram.fromRow(r), channel: MediaItem.fromRow(r)))
+        .toList();
+  }
 
   // ───────────────────────── EPG ─────────────────────────
 
@@ -441,10 +728,27 @@ class ContentRepo {
     return addLocalFiles(files);
   }
 
-  // ───────────────────────── Yedekleme için ham erişim ─────────────────────────
+  // ───────────────────────── Yedekleme / Bulut Eşitleme için ham erişim ─────────────────────────
 
-  List<Map<String, Object?>> allFavorites() =>
-      [for (final r in db.select('SELECT server_id,section,ext_id,added_ts FROM favorites')) Map.of(r)];
+  List<Map<String, Object?>> allFavorites({int? profileId}) => [
+        for (final r in profileId == null
+            ? db.select('SELECT profile_id,server_id,section,ext_id,added_ts FROM favorites')
+            : db.select(
+                'SELECT profile_id,server_id,section,ext_id,added_ts FROM favorites WHERE profile_id=?',
+                [profileId],
+              ))
+          Map.of(r),
+      ];
+
+  List<Map<String, Object?>> allProgress({int? profileId}) => [
+        for (final r in profileId == null
+            ? db.select('SELECT profile_id,key,position_ms,duration_ms,updated FROM progress')
+            : db.select(
+                'SELECT profile_id,key,position_ms,duration_ms,updated FROM progress WHERE profile_id=?',
+                [profileId],
+              ))
+          Map.of(r),
+      ];
 
   List<Map<String, Object?>> allPrefs() => [
         for (final r in db.select('SELECT server_id,section,ext_id,sort_order,hidden,locked FROM category_prefs'))

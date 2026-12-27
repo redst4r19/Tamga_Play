@@ -1,8 +1,12 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/content_repository.dart';
 import 'db/app_database.dart';
 import 'settings.dart';
+
+/// Aktif Tamga Family profil kimliği (varsayılan 1 = Ana Profil).
+final tamgaActiveProfileId = ValueNotifier<int>(1);
 
 /// main() içinde gerçek veritabanıyla override edilir.
 final dbProvider = Provider<AppDb>(

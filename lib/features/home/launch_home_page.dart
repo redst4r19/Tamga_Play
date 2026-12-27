@@ -11,6 +11,7 @@ import '../common/pin_dialog.dart';
 import '../diagnostics/connection_diagnostics_page.dart';
 import '../servers/server_form_page.dart';
 import '../servers/server_select_page.dart';
+import '../settings/family_profiles_page.dart';
 import '../settings/settings_page.dart';
 import 'home_page.dart';
 
@@ -64,6 +65,14 @@ class _LaunchHomePageState extends ConsumerState<LaunchHomePage> {
     setState(() => _selectedServerId = server.id);
   }
 
+  Future<void> _openProfiles() async {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute<void>(builder: (_) => const FamilyProfilesPage()),
+    );
+    if (mounted) setState(() {});
+  }
+
   Future<void> _openSettings() async {
     if (!await askPin(context, ref.read(pinProvider), title: 'Ayarlar için PIN')) return;
     if (mounted) {
@@ -85,11 +94,19 @@ class _LaunchHomePageState extends ConsumerState<LaunchHomePage> {
       }
     }
     final activeServer = selected;
+    final profile = ref.read(repoProvider).activeProfile();
     return Scaffold(
       extendBodyBehindAppBar: true,
       appBar: AppBar(
         title: const Text('Tamga Play'),
         actions: [
+          TextButton.icon(
+            onPressed: _openProfiles,
+            icon: Icon(
+              profile.kidsRestricted ? Icons.child_care : Icons.person_outline,
+            ),
+            label: Text(profile.name),
+          ),
           IconButton(
             tooltip: 'Ayarlar',
             icon: const Icon(Icons.settings_outlined),

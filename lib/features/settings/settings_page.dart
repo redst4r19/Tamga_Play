@@ -6,6 +6,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/cloud_sync.dart';
 import '../../core/models.dart';
 import '../../core/playback_engine.dart';
 import '../../core/tamga_themes.dart';
@@ -15,6 +16,8 @@ import '../common/cinema.dart';
 import '../common/pin_dialog.dart';
 import '../common/widgets.dart';
 import 'backup_service.dart';
+import 'cloud_sync_page.dart';
+import 'family_profiles_page.dart';
 
 class SettingsPage extends ConsumerStatefulWidget {
   const SettingsPage({super.key});
@@ -58,6 +61,9 @@ class _State extends ConsumerState<SettingsPage> {
   Widget build(BuildContext context) {
     final s = ref.read(settingsProvider);
     final pin = ref.read(pinProvider);
+    final repo = ref.read(repoProvider);
+    final activeProfile = repo.activeProfile();
+    final cloudConfig = CloudSyncService(repo: repo, settings: s).loadConfig();
     return Scaffold(
       extendBodyBehindAppBar: true,
       appBar: AppBar(title: const Text('Ayarlar')),
@@ -67,6 +73,25 @@ class _State extends ConsumerState<SettingsPage> {
          child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 900),
           child: ListView(children: [
+          const CinemaSectionTitle('Tamga Family'),
+          ListTile(
+            leading: Icon(
+              activeProfile.kidsRestricted ? Icons.child_care : Icons.groups_outlined,
+            ),
+            title: const Text('Kullanıcı profilleri'),
+            subtitle: Text(
+              'Aktif: ${activeProfile.name} (${activeProfile.role.label})',
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () async {
+              await Navigator.push<void>(
+                context,
+                MaterialPageRoute<void>(builder: (_) => const FamilyProfilesPage()),
+              );
+              if (mounted) setState(() {});
+            },
+          ),
+          const Divider(),
           const CinemaSectionTitle('Görünüm'),
           ListTile(
             leading: const Icon(Icons.palette_outlined),
@@ -87,7 +112,7 @@ class _State extends ConsumerState<SettingsPage> {
                         title: Text(palette.name),
                         trailing: i == tamgaThemeIndex.value ? const Icon(Icons.check) : null,
                         onTap: () {
-                          s.write('theme_index', '$i');
+                          repo.setActiveProfileTheme(i);
                           tamgaThemeIndex.value = i;
                           Navigator.pop(dialogContext);
                         },
@@ -191,7 +216,24 @@ class _State extends ConsumerState<SettingsPage> {
             },
           ),
         const Divider(),
-        const CinemaSectionTitle('Yedekleme'),
+        const CinemaSectionTitle('Yedekleme ve Bulut'),
+        ListTile(
+          leading: const Icon(Icons.cloud_sync_outlined),
+          title: const Text('Kendi bulut hesabıyla eşitle'),
+          subtitle: Text(
+            cloudConfig.enabled
+                ? '${cloudConfig.provider.label} etkin (IPTV şifreleri gönderilmez)'
+                : 'İsteğe bağlı: WebDAV, Google Drive veya Microsoft OneDrive',
+          ),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () async {
+            await Navigator.push<void>(
+              context,
+              MaterialPageRoute<void>(builder: (_) => const CloudSyncPage()),
+            );
+            if (mounted) setState(() {});
+          },
+        ),
         ListTile(
           leading: const Icon(Icons.upload_file),
           title: const Text('Ayarları yedekle (JSON)'),
