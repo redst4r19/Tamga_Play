@@ -1005,7 +1005,7 @@ class _State extends ConsumerState<BrowsePage> {
   Widget _row(MediaItem it, int i) {
     final on = picked.containsKey(it.id);
     final isPreviewing = section == Section.live && _previewItem?.id == it.id;
-    final row = ColoredBox(
+    final row = Material(
       color: isPreviewing
           ? TamgaUiTokens.tealPrimary.withValues(alpha: .16)
           : TamgaUiTokens.glassSurface,

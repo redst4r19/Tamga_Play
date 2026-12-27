@@ -217,6 +217,12 @@ void main() {
     await tester.pump();
 
     expect(find.text('İzlemeye Devam Et'), findsOneWidget);
+    expect(find.text('Sunucuda Öne Çıkanlar • Tamga Trendleri'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Yarım Kalan Diziler'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('Yarım Kalan Diziler'), findsOneWidget);
     expect(find.byType(TamgaActionCard), findsWidgets);
     expect(find.byType(Chip), findsNothing);

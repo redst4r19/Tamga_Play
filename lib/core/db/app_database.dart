@@ -88,13 +88,17 @@ class AppDb {
     if (v < 6) {
       db.execute('BEGIN');
       try {
-        if (_tableExists(db, 'items') && _hasColumn(db, 'items', 'play_count')) {
+        if (_tableExists(db, 'items') &&
+            _hasColumn(db, 'items', 'server_id') &&
+            _hasColumn(db, 'items', 'play_count')) {
           db.execute(
             'CREATE INDEX IF NOT EXISTS ix_items_discover '
             'ON items(server_id, section, play_count DESC, rating DESC, added_ts DESC)',
           );
         }
-        if (_tableExists(db, 'items') && _hasColumn(db, 'items', 'series_key')) {
+        if (_tableExists(db, 'items') &&
+            _hasColumn(db, 'items', 'server_id') &&
+            _hasColumn(db, 'items', 'series_key')) {
           db.execute(
             'CREATE INDEX IF NOT EXISTS ix_items_series_key '
             'ON items(server_id, section, series_key, id)',
