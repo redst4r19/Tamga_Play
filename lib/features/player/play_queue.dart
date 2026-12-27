@@ -11,6 +11,9 @@ class PlayEntry {
     this.epTitle,
     this.progressKey,
     this.live = false,
+    this.httpHeaders = const {},
+    this.seriesKey,
+    this.episodeId,
   });
 
   final String title, url;
@@ -18,9 +21,17 @@ class PlayEntry {
   final String? epTitle;
   final String? progressKey; // null → ilerleme kaydedilmez (canlı yayın)
   final bool live;
+  final Map<String, String> httpHeaders;
+  final String? seriesKey, episodeId;
 
   /// Xtream için adres oynatma anında üretilir (veritabanında şifre içeren URL tutulmaz).
-  factory PlayEntry.fromItem(Server server, MediaItem i, {String liveFmt = 'ts'}) {
+  factory PlayEntry.fromItem(
+    Server server,
+    MediaItem i, {
+    String liveFmt = 'ts',
+    String? seriesKey,
+    String? episodeId,
+  }) {
     final x = server.type == SourceType.xtream ? XtreamClient.of(server) : null;
     final url = i.streamUrl ??
         switch (i.section) {
@@ -35,6 +46,9 @@ class PlayEntry {
       item: i,
       live: live,
       progressKey: live ? null : progressKeyFor(i),
+      httpHeaders: i.httpHeaders,
+      seriesKey: seriesKey,
+      episodeId: episodeId,
     );
   }
 }

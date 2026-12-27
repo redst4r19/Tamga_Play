@@ -5,6 +5,7 @@ import 'package:crypto/crypto.dart';
 import 'package:sqlite3/sqlite3.dart' show Database;
 
 import 'models.dart';
+import 'playback_engine.dart';
 
 /// Anahtar/değer ayarlar (SQLite `settings` tablosu).
 class SettingsStore {
@@ -27,6 +28,27 @@ class SettingsStore {
       (e) => e.name == read('quality'), orElse: () => QualityProfile.balanced);
   set quality(QualityProfile v) => write('quality', v.name);
 
+  PlaybackEnginePreference get playbackEngine =>
+      PlaybackEnginePreference.parse(read('playback_engine'));
+  set playbackEngine(PlaybackEnginePreference value) =>
+      write('playback_engine', value.name);
+
+  PlaybackEnginePreference playbackEngineFor(String scope) =>
+      PlaybackEnginePreference.parse(read('playback_engine_$scope') ?? read('playback_engine'));
+
+  void setPlaybackEngineFor(String scope, PlaybackEnginePreference value) =>
+      write('playback_engine_$scope', value.name);
+
+  String? focusedItem(String scope) => read('focus_item_$scope');
+
+  double? scrollOffset(String scope) =>
+      double.tryParse(read('scroll_offset_$scope') ?? '');
+
+  void rememberPosition(String scope, {required String itemId, required double offset}) {
+    write('focus_item_$scope', itemId);
+    write('scroll_offset_$scope', offset.toStringAsFixed(2));
+  }
+
   /// Canlı yayın URL biçimi: 'ts' (daha uyumlu/hafif) veya 'm3u8'.
   String get liveFormat => read('live_format') ?? 'ts';
   set liveFormat(String v) => write('live_format', v);
@@ -38,12 +60,22 @@ class SettingsStore {
   SubStyle get subStyle => SubStyle(
         color: _int('sub_color', 0xFFFFFFFF),
         size: _int('sub_size', 32).toDouble(),
-        box: _bool('sub_box', true),
+        box: _bool('sub_box', false),
+        backgroundOpacity:
+            (int.tryParse(read('sub_background_opacity') ?? '') ?? 72).clamp(0, 100) / 100,
+        outline: _bool('sub_outline', true),
+        // Eski kayıtlarda ayrı gölge anahtarı yok: önceki tek anahtarı izler.
+        shadow: _bool('sub_shadow', _bool('sub_outline', true)),
+        position: _int('sub_position', 0).clamp(0, 2).toInt(),
       );
   set subStyle(SubStyle s) {
     write('sub_color', '${s.color}');
     write('sub_size', '${s.size.round()}');
     write('sub_box', s.box ? '1' : '0');
+    write('sub_background_opacity', '${(s.backgroundOpacity.clamp(0, 1) * 100).round()}');
+    write('sub_outline', s.outline ? '1' : '0');
+    write('sub_shadow', s.shadow ? '1' : '0');
+    write('sub_position', '${s.position.clamp(0, 2)}');
   }
 }
 

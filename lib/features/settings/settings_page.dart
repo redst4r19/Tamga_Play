@@ -7,9 +7,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/models.dart';
+import '../../core/playback_engine.dart';
 import '../../core/tamga_themes.dart';
 import '../player/player_service.dart';
 import '../../core/providers.dart';
+import '../common/cinema.dart';
 import '../common/pin_dialog.dart';
 import '../common/widgets.dart';
 import 'backup_service.dart';
@@ -57,9 +59,15 @@ class _State extends ConsumerState<SettingsPage> {
     final s = ref.read(settingsProvider);
     final pin = ref.read(pinProvider);
     return Scaffold(
+      extendBodyBehindAppBar: true,
       appBar: AppBar(title: const Text('Ayarlar')),
-      body: ListView(children: [
-          const ListTile(title: Text('Görünüm')),
+      body: CinemaBackdrop(
+       child: SafeArea(
+        child: Center(
+         child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 900),
+          child: ListView(children: [
+          const CinemaSectionTitle('Görünüm'),
           ListTile(
             leading: const Icon(Icons.palette_outlined),
             title: const Text('Tema seçimi'),
@@ -94,11 +102,30 @@ class _State extends ConsumerState<SettingsPage> {
             },
           ),
           const Divider(),
-        const ListTile(title: Text('Oynatma')),
+        const CinemaSectionTitle('Oynatma'),
+          ListTile(
+            leading: const Icon(Icons.settings_input_component_outlined),
+            title: const Text('Oynatma motoru'),
+            subtitle: const Text(
+              'Otomatik: Android Leanback TV\'lerde Media3, telefonlarda libmpv. '
+              'Tercih bu cihazda saklanır.',
+            ),
+            trailing: DropdownButton<PlaybackEnginePreference>(
+              value: s.playbackEngine,
+              items: [
+                for (final preference in PlaybackEnginePreference.values)
+                  DropdownMenuItem(value: preference, child: Text(preference.label)),
+              ],
+              onChanged: (preference) {
+                if (preference == null) return;
+                setState(() => s.playbackEngine = preference);
+              },
+            ),
+          ),
         ListTile(
           leading: const Icon(Icons.video_settings_outlined),
           title: const Text('Video çözümleme modu'),
-          subtitle: const Text('Siyah ekran için Android TV uyumluluk veya yazılım modunu deneyin. Oynatıcıyı yeniden açın.'),
+          subtitle: const Text('Yalnızca libmpv motorunda geçerlidir. Media3 çözümlemeyi kendisi seçer.'),
           trailing: DropdownButton<VideoDecoderMode>(
             value: VideoDecoderMode.values.firstWhere(
               (m) => m.name == s.read('video_decoder_mode'),
@@ -115,7 +142,7 @@ class _State extends ConsumerState<SettingsPage> {
         ),
         ListTile(
           title: const Text('Görüntü iyileştirme'),
-          subtitle: const Text('Cihaz zorlanırsa otomatik olarak bir alt seviyeye iner.'),
+          subtitle: const Text('Yalnızca libmpv motorunda uygulanır; cihaz zorlanırsa kalite düşürülür.'),
           trailing: DropdownButton<QualityProfile>(
             value: s.quality,
             items: [for (final q in QualityProfile.values) DropdownMenuItem(value: q, child: Text(q.label))],
@@ -141,7 +168,7 @@ class _State extends ConsumerState<SettingsPage> {
           onChanged: (v) => setState(() => s.lowMemorySync = v),
         ),
         const Divider(),
-        const ListTile(title: Text('Ebeveyn kontrolü')),
+        const CinemaSectionTitle('Ebeveyn kontrolü'),
         ListTile(
           leading: const Icon(Icons.lock_outline),
           title: Text(pin.isSet ? 'PIN\'i değiştir' : 'PIN belirle'),
@@ -164,7 +191,7 @@ class _State extends ConsumerState<SettingsPage> {
             },
           ),
         const Divider(),
-        const ListTile(title: Text('Yedekleme')),
+        const CinemaSectionTitle('Yedekleme'),
         ListTile(
           leading: const Icon(Icons.upload_file),
           title: const Text('Ayarları yedekle (JSON)'),
@@ -177,6 +204,10 @@ class _State extends ConsumerState<SettingsPage> {
           onTap: _import,
         ),
       ]),
+         ),
+        ),
+       ),
+      ),
     );
   }
 }

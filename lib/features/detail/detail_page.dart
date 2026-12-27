@@ -1,3 +1,4 @@
+import '../common/cinema.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -53,6 +54,18 @@ class _State extends ConsumerState<DetailPage> {
           )];
           season = episodes.first.season;
           entries = [for (final e in siblings) PlayEntry.fromItem(widget.server, e)];
+          final localSeriesKey = repo.seriesKey(item.id);
+          if (localSeriesKey != null) {
+            entries = [
+              for (final e in siblings)
+                PlayEntry.fromItem(
+                  widget.server,
+                  e,
+                  seriesKey: '${item.categoryId}:$localSeriesKey',
+                  episodeId: e.extId,
+                ),
+            ];
+          }
         }
       }
       if (mounted) setState(() => loading = false);
@@ -73,6 +86,8 @@ class _State extends ConsumerState<DetailPage> {
               url: x.episodeUrl(e.extId, e.ext),
               item: item,
               progressKey: progressKeyFor(item, e.extId),
+              seriesKey: item.extId,
+              episodeId: e.extId,
             ),
         ];
       } else {
@@ -105,6 +120,119 @@ class _State extends ConsumerState<DetailPage> {
     }
   }
 
+  int get _nextUnwatchedIndex => entries.indexWhere((entry) {
+        final item = entry.item;
+        final seriesKey = entry.seriesKey;
+        final episodeId = entry.episodeId;
+        return item != null &&
+            seriesKey != null &&
+            episodeId != null &&
+            !repo.isEpisodeWatched(item.serverId, seriesKey, episodeId);
+      });
+
+  Widget _episodeTile(int idx) {
+    final e = episodes[idx];
+    final entry = entries[idx];
+    final pr = entry.progressKey == null ? null : repo.progress(entry.progressKey!);
+    final watched = entry.seriesKey != null && entry.episodeId != null
+        ? repo.isEpisodeWatched(item.serverId, entry.seriesKey!, entry.episodeId!)
+        : false;
+    return Card(
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      child: ListTile(
+      leading: watched
+          ? const Icon(Icons.check_circle, color: Colors.green)
+          : Text('${e.number}', style: Theme.of(context).textTheme.titleMedium),
+      title: Text(e.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+      subtitle: pr == null
+          ? Text(watched
+              ? 'İzlendi'
+              : (e.durationSecs > 0
+                  ? fmtDuration(Duration(seconds: e.durationSecs))
+                  : 'İzlenmedi'))
+          : LinearProgressIndicator(
+              value: pr.dur == 0 ? 0 : (pr.pos / pr.dur).clamp(0.0, 1.0).toDouble(),
+            ),
+      trailing: const Icon(Icons.play_arrow),
+      onTap: () => _play(ListQueue(entries), idx),
+    ));
+  }
+
+  Widget _seasonSelector(List<int> seasons) {
+    if (seasons.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      child: DropdownButton<int>(
+        value: season,
+        isExpanded: true,
+        items: [
+          for (final value in seasons)
+            DropdownMenuItem(value: value, child: Text('Sezon $value')),
+        ],
+        onChanged: (value) => setState(() => season = value ?? season),
+      ),
+    );
+  }
+
+  Widget _wideSeriesOverview(ContentDetail? detail) => SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 190,
+              height: 280,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: PosterImage(detail?.poster ?? item.logo, icon: Icons.movie_outlined),
+              ),
+            ),
+            const SizedBox(height: 18),
+            Text(parseSeriesIdentity(item.name)?.title ?? item.name,
+                style: Theme.of(context).textTheme.headlineSmall),
+            Wrap(spacing: 8, runSpacing: 4, children: [
+              if ((detail?.rating ?? '').isNotEmpty && detail!.rating != '0')
+                Chip(label: Text('★ ${detail.rating}')),
+              if (detail?.year != null) Chip(label: Text(detail!.year!)),
+              if (detail?.genre != null) Chip(label: Text(detail!.genre!)),
+              if (detail?.age != null) Chip(label: Text(detail!.age!)),
+            ]),
+            if (detail?.plot != null) Text(detail!.plot!),
+            if (loading) const LinearProgressIndicator(),
+            if (error != null)
+              Text('Ayrıntılar alınamadı: $error',
+                  style: TextStyle(color: Theme.of(context).colorScheme.error)),
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                autofocus: true,
+                onPressed: loading ? null : _playMain,
+                icon: const Icon(Icons.play_arrow),
+                label: const Text('Devam et'),
+              ),
+            ),
+            if (_nextUnwatchedIndex >= 0)
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () => _play(ListQueue(entries), _nextUnwatchedIndex),
+                  icon: const Icon(Icons.skip_next),
+                  label: const Text('Sonraki izlenmemiş bölüm'),
+                ),
+              ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: IconButton.outlined(
+                tooltip: repo.isFav(item) ? 'Favorilerden çıkar' : 'Favorilere ekle',
+                icon: Icon(repo.isFav(item) ? Icons.star : Icons.star_border),
+                onPressed: () => setState(() => repo.toggleFav(item)),
+              ),
+            ),
+          ],
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     final d = detail;
@@ -115,8 +243,40 @@ class _State extends ConsumerState<DetailPage> {
     ];
     final fav = repo.isFav(item);
 
+    if (_isSeries && MediaQuery.sizeOf(context).width >= 900) {
+      return Scaffold(
+        extendBodyBehindAppBar: true,
+        appBar: AppBar(title: Text(parseSeriesIdentity(item.name)?.title ?? item.name)),
+        body: CinemaBackdrop(child: SafeArea(child: Row(
+          children: [
+            SizedBox(
+              width: (MediaQuery.sizeOf(context).width * 0.36)
+                  .clamp(320.0, 520.0)
+                  .toDouble(),
+              child: _wideSeriesOverview(d),
+            ),
+            const VerticalDivider(width: 1),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _seasonSelector(seasons),
+                  Expanded(
+                    child: ListView.builder(
+                      itemCount: inSeason.length,
+                      itemBuilder: (context, index) => _episodeTile(inSeason[index]),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ))),
+      );
+    }
+
     return Scaffold(
-      body: CustomScrollView(slivers: [
+      body: CinemaBackdrop(child: CustomScrollView(slivers: [
         SliverAppBar(
           pinned: true,
           expandedHeight: 220,
@@ -129,7 +289,7 @@ class _State extends ConsumerState<DetailPage> {
                   gradient: LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
-                    colors: [Colors.transparent, Colors.black87],
+                    colors: [Colors.transparent, Colors.black54],
                   ),
                 ),
               ),
@@ -181,36 +341,16 @@ class _State extends ConsumerState<DetailPage> {
                   onPressed: () => setState(() => repo.toggleFav(item)),
                 ),
               ]),
-              if (seasons.length > 1) ...[
-                const SizedBox(height: 12),
-                DropdownButton<int>(
-                  value: season,
-                  items: [for (final s in seasons) DropdownMenuItem(value: s, child: Text('Sezon $s'))],
-                  onChanged: (v) => setState(() => season = v ?? season),
-                ),
-              ],
+              if (seasons.length > 1) _seasonSelector(seasons),
             ]),
           ),
         ),
         if (_isSeries)
           SliverList.builder(
             itemCount: inSeason.length,
-            itemBuilder: (c, k) {
-              final idx = inSeason[k];
-              final e = episodes[idx];
-              final pr = repo.progress(entries[idx].progressKey!);
-              return ListTile(
-                leading: Text('${e.number}', style: Theme.of(context).textTheme.titleMedium),
-                title: Text(e.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-                subtitle: pr == null
-                    ? (e.durationSecs > 0 ? Text(fmtDuration(Duration(seconds: e.durationSecs))) : null)
-                    : LinearProgressIndicator(value: pr.dur == 0 ? 0 : (pr.pos / pr.dur).clamp(0.0, 1.0).toDouble()),
-                trailing: const Icon(Icons.play_arrow),
-                onTap: () => _play(ListQueue(entries), idx),
-              );
-            },
+            itemBuilder: (c, k) => _episodeTile(inSeason[k]),
           ),
-      ]),
+      ])),
     );
   }
 }

@@ -27,9 +27,11 @@ class PlayerService {
   final VideoDecoderMode videoDecoder;
   QualityProfile quality;
 
-  final Player player = Player(
-    configuration: PlayerConfiguration(bufferSize: 32 * 1024 * 1024),
-  );
+  // Created on first use so Media3-only sessions never load libmpv.
+  Player? _player;
+  Player get player => _player ??= Player(
+        configuration: PlayerConfiguration(bufferSize: 32 * 1024 * 1024),
+      );
   late final VideoController controller = VideoController(
     player,
     configuration: VideoControllerConfiguration(enableHardwareAcceleration: true),
@@ -97,10 +99,21 @@ class PlayerService {
     _lastDrops = 0;
     _badTicks = 0;
     await player.open(
-      Media(e.url, start: start, httpHeaders: {'User-Agent': kUserAgent}),
+      Media(e.url, start: start, httpHeaders: _headers(e)),
       play: true,
     );
   }
+
+  Future<void> stop() async {
+    _current = null;
+    await player.stop();
+  }
+
+  Map<String, String> _headers(PlayEntry entry) => {
+        ...entry.httpHeaders,
+        if (!entry.httpHeaders.keys.any((key) => key.toLowerCase() == 'user-agent'))
+          'User-Agent': kUserAgent,
+      };
 
   // ───── Adaptif önbellek: sık takılmada ileri okuma süresini artır ─────
   void _onBuffering(bool b) {
@@ -127,7 +140,10 @@ class PlayerService {
     onNotice?.call('Bağlantı koptu, yeniden deneniyor…');
     await Future<void>.delayed(wait);
     if (!_disposed && identical(_current, e)) {
-      await player.open(Media(e.url, httpHeaders: {'User-Agent': kUserAgent}), play: true);
+      await player.open(
+        Media(e.url, httpHeaders: _headers(e)),
+        play: true,
+      );
     }
     _reconnecting = false;
   }
@@ -182,6 +198,6 @@ class PlayerService {
     for (final s in _subs) {
       await s.cancel();
     }
-    await player.dispose();
+    await _player?.dispose();
   }
 }
