@@ -255,13 +255,16 @@ void main() {
           return http.Response('', remotePayload == null ? 404 : 200);
         }
         if (request.method == 'PUT') {
-          remotePayload = request.body;
+          remotePayload = utf8.decode(request.bodyBytes);
           return http.Response('', 201);
         }
         if (request.method == 'GET') {
           if (remotePayload == null) return http.Response('', 404);
-          return http.Response(remotePayload!, 200,
-              headers: {'content-type': 'application/json'});
+          return http.Response.bytes(
+            utf8.encode(remotePayload!),
+            200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
         }
         return http.Response('', 405);
       });
@@ -371,21 +374,29 @@ void main() {
           );
         }
         if (url.contains('upload/drive/v3/files') && req.method == 'POST') {
-          final raw = req.body;
+          final raw = utf8.decode(req.bodyBytes);
           final start = raw.indexOf('{"schemaVersion"');
           final end = raw.lastIndexOf('}') + 1;
           driveBody = raw.substring(start, end);
           return http.Response('{"id":"file-1"}', 200);
         }
         if (url.contains('drive/v3/files/file-1?alt=media')) {
-          return http.Response(driveBody!, 200);
+          return http.Response.bytes(
+            utf8.encode(driveBody!),
+            200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
         }
         if (url.contains('graph.microsoft.com/v1.0/me/drive/special/approot:/')) {
           if (req.method == 'PUT') {
-            oneDriveBody = req.body;
+            oneDriveBody = utf8.decode(req.bodyBytes);
             return http.Response('{}', 200);
           }
-          return http.Response(oneDriveBody!, 200);
+          return http.Response.bytes(
+            utf8.encode(oneDriveBody!),
+            200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
         }
         if (url.endsWith('special/approot')) {
           return http.Response('{"id":"approot"}', 200);
