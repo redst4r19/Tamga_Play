@@ -63,9 +63,7 @@ internal class HttpVideoAsset(
     val dataSourceFactory: DataSource.Factory =
         DefaultDataSource.Factory(context, initialFactory).setTransferListener(transferListener())
     val extractorsFactory =
-        DefaultExtractorsFactory()
-            .setConstantBitrateSeekingEnabled(true)
-            .setConstantBitrateSeekingAlwaysEnabled(true)
+        DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true)
     return DefaultMediaSourceFactory(context, extractorsFactory)
         .setDataSourceFactory(dataSourceFactory)
   }

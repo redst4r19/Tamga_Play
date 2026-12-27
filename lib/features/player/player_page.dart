@@ -18,6 +18,7 @@ import '../../core/media3_diagnostics.dart';
 import '../../core/media3_playback.dart';
 import '../../core/playback_engine.dart';
 import '../../core/providers.dart';
+import '../../core/tamga_themes.dart';
 import '../../core/tamga_ui_tokens.dart';
 import '../../core/util/back_key_latch.dart';
 import '../../core/util/controls_hide_timer.dart';
@@ -124,6 +125,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
   Size? _media3Viewport;
   int _lastSave = 0;
   double _preMute = 100;
+  DateTime? _lastBackActionAt;
 
   bool get _hasNext => index + 1 < widget.queue.length;
   bool get _mobile => Platform.isAndroid || Platform.isIOS;
@@ -145,15 +147,8 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
           : _usingMedia3
               ? (_media3?.value.duration ?? Duration.zero)
               : ps.player.state.duration;
-  Duration get _seekDuration {
-    if (!_usingMedia3) return _duration;
-    if (_media3SeekableDuration != null && _media3SeekableDuration! > Duration.zero) {
-      return _media3SeekableDuration!;
-    }
-    final fallback = _media3?.value.duration ?? Duration.zero;
-    if (!entry.live && fallback > Duration.zero) return fallback;
-    return Duration.zero;
-  }
+  Duration get _seekDuration =>
+      _usingMedia3 ? (_media3SeekableDuration ?? Duration.zero) : _duration;
   double get _volume =>
       !_engineChosen
           ? 100
@@ -615,12 +610,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
               isCurrent: isCurrent,
               onTarget: _setPendingSeekTarget,
               onFailed: _revertPendingSeekTarget,
-              refreshDuration: () async {
-                final probed = await _refreshSeekableDuration(controller);
-                if (probed != null && probed > Duration.zero) return probed;
-                final fallback = _seekDuration;
-                return fallback > Duration.zero ? fallback : null;
-              },
+              refreshDuration: () => _refreshSeekableDuration(controller),
             );
           } catch (e) {
             // Pending target was already reverted by onFailed.
@@ -955,6 +945,17 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
     _focus.requestFocus();
   }
 
+  bool _allowAndroidBackAction() {
+    if (!Platform.isAndroid) return true;
+    final now = DateTime.now();
+    final last = _lastBackActionAt;
+    if (last != null && now.difference(last) < const Duration(milliseconds: 500)) {
+      return false;
+    }
+    _lastBackActionAt = now;
+    return true;
+  }
+
   // ───────────── Klavye / kumanda ─────────────
   KeyEventResult _onKey(FocusNode node, KeyEvent e) {
     final k = e.logicalKey;
@@ -969,6 +970,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
 
     if (isBack) {
       if (!_backKeyLatch.acceptDown()) return KeyEventResult.handled;
+      if (!_allowAndroidBackAction()) return KeyEventResult.handled;
       if (_showInfoDrawer) {
         setState(() => _showInfoDrawer = false);
         _poke();
@@ -1235,6 +1237,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
               clipBehavior: Clip.hardEdge,
               children: [
                 Positioned.fill(child: RepaintBoundary(child: _video())),
+                if (entry.live) _liveThemeTopLogo(),
                 if (buffering) const Center(child: CircularProgressIndicator()),
                 if (errorMessage != null)
                   Center(
@@ -1256,33 +1259,6 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
                     right: 0,
                     top: 0,
                     child: _topHeaderOverlay(),
-                  ),
-                if (!controls && _engineChosen && !_androidTv)
-                  Positioned(
-                    left: 10,
-                    top: 10,
-                    child: SafeArea(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: TamgaUiTokens.glassSurface,
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: TamgaUiTokens.tealBright.withValues(alpha: .35),
-                          ),
-                        ),
-                        child: IconButton(
-                          key: const Key('player-floating-back'),
-                          tooltip: 'Geri',
-                          icon: const Icon(Icons.arrow_back, color: Colors.white, size: 22),
-                          onPressed: () {
-                            if (!_popping) {
-                              _popping = true;
-                              Navigator.of(context).maybePop();
-                            }
-                          },
-                        ),
-                      ),
-                    ),
                   ),
                 if (controls && _engineChosen && _showInfoDrawer)
                   Positioned(
@@ -1661,6 +1637,43 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
           }
         },
       );
+
+  Widget _liveThemeTopLogo() {
+    final palette = currentTamgaPalette();
+    final path = palette.emblemAssetPath;
+    if (!palette.isPremiumCollection || path == null) {
+      return const SizedBox.shrink();
+    }
+    return Positioned(
+      top: 10,
+      left: 0,
+      right: 0,
+      child: SafeArea(
+        bottom: false,
+        child: IgnorePointer(
+          child: Center(
+            child: Opacity(
+              opacity: 0.62,
+              child: Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: .28),
+                  shape: BoxShape.circle,
+                ),
+                child: Image.asset(
+                  path,
+                  width: 40,
+                  height: 40,
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   String _clockNow() {
     final now = DateTime.now();
@@ -2173,9 +2186,27 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
             child: Theme(
               data: Theme.of(context).copyWith(
                 iconButtonTheme: IconButtonThemeData(
-                  style: IconButton.styleFrom(
-                    foregroundColor: TamgaUiTokens.textPrimary,
-                    focusColor: TamgaUiTokens.focusAmber.withValues(alpha: .32),
+                  style: ButtonStyle(
+                    foregroundColor: WidgetStateProperty.resolveWith((states) =>
+                        states.contains(WidgetState.focused)
+                            ? TamgaUiTokens.focusAmber
+                            : TamgaUiTokens.textPrimary),
+                    backgroundColor: WidgetStateProperty.resolveWith((states) =>
+                        states.contains(WidgetState.focused)
+                            ? TamgaUiTokens.focusAmber.withValues(alpha: .26)
+                            : Colors.transparent),
+                    side: WidgetStateProperty.resolveWith((states) =>
+                        states.contains(WidgetState.focused)
+                            ? const BorderSide(
+                                color: TamgaUiTokens.focusAmber,
+                                width: 2.4,
+                              )
+                            : BorderSide.none),
+                    shape: WidgetStateProperty.all(
+                      RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
                   ),
                 ),
               ),

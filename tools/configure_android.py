@@ -14,9 +14,24 @@ source = main_activity.read_text()
 if 'tamga/device' not in source:
     class_pattern = r'class MainActivity\s*:\s*FlutterActivity\(\)\s*(?:\{\s*\})?'
     replacement = '''class MainActivity : FlutterActivity() {
+    private var lastBackAcceptedMs: Long = 0L
+    private var suppressNextBackUp: Boolean = false
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.keyCode == KeyEvent.KEYCODE_BACK && event.repeatCount > 0) {
-            return true
+        if (event.keyCode == KeyEvent.KEYCODE_BACK || event.keyCode == KeyEvent.KEYCODE_ESCAPE) {
+            if (event.repeatCount > 0) return true
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (now - lastBackAcceptedMs < 650L) {
+                    suppressNextBackUp = true
+                    return true
+                }
+                lastBackAcceptedMs = now
+                suppressNextBackUp = false
+            } else if (event.action == KeyEvent.ACTION_UP && suppressNextBackUp) {
+                suppressNextBackUp = false
+                return true
+            }
         }
         return super.dispatchKeyEvent(event)
     }

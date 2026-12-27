@@ -184,12 +184,12 @@ ThemeData tamgaTheme(int index) {
   final p = tamgaPalettes[clamped];
   final brightness = p.light ? Brightness.light : Brightness.dark;
   final primaryText = p.light ? const Color(0xFF0F172A) : TamgaUiTokens.textPrimary;
-  final secondaryText = p.light ? const Color(0xFF475569) : TamgaUiTokens.textSecondary;
+  final secondaryText = p.light ? const Color(0xFF475569) : const Color(0xFFCBD5E1);
   final cardBg = p.light
       ? Color.alphaBlend(p.accent.withValues(alpha: .06), p.background)
       : (clamped == 0
           ? TamgaUiTokens.glassSurface
-          : Color.alphaBlend(p.accent.withValues(alpha: .08), p.background));
+          : Color.alphaBlend(p.accent.withValues(alpha: .10), p.background));
 
   final baseScheme = ColorScheme.fromSeed(
     seedColor: p.accent,
@@ -200,12 +200,30 @@ ThemeData tamgaTheme(int index) {
       ? baseScheme
       : baseScheme.copyWith(secondary: p.secondaryAccent);
 
+  final amberFocusSide = WidgetStateProperty.resolveWith<BorderSide?>((states) {
+    if (states.contains(WidgetState.focused)) {
+      return const BorderSide(color: TamgaUiTokens.focusAmber, width: 2.8);
+    }
+    return BorderSide(color: p.accent.withValues(alpha: .45), width: 1.2);
+  });
+
+  final amberFocusOverlay = WidgetStateProperty.resolveWith<Color?>((states) {
+    if (states.contains(WidgetState.focused)) {
+      return TamgaUiTokens.focusAmber.withValues(alpha: .28);
+    }
+    if (states.contains(WidgetState.hovered)) {
+      return p.accent.withValues(alpha: .14);
+    }
+    return null;
+  });
+
   return ThemeData(
     useMaterial3: true,
     brightness: brightness,
     colorScheme: scheme,
     scaffoldBackgroundColor: p.background,
-    focusColor: TamgaUiTokens.focusAmber.withValues(alpha: .22),
+    focusColor: TamgaUiTokens.focusAmber.withValues(alpha: .36),
+    hoverColor: p.accent.withValues(alpha: .16),
     visualDensity: VisualDensity.compact,
     textTheme: TextTheme(
       headlineMedium: TextStyle(color: primaryText, fontWeight: FontWeight.w800),
@@ -218,6 +236,18 @@ ThemeData tamgaTheme(int index) {
     progressIndicatorTheme: ProgressIndicatorThemeData(
       color: p.accent,
       linearTrackColor: p.light ? Colors.black12 : Colors.white12,
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: p.light ? Colors.white : TamgaUiTokens.glassSurfaceStrong,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: p.accent.withValues(alpha: .32), width: 1.2),
+      ),
+      titleTextStyle: TextStyle(
+        fontSize: 20,
+        fontWeight: FontWeight.w800,
+        color: primaryText,
+      ),
     ),
     appBarTheme: AppBarTheme(
       backgroundColor: Colors.transparent,
@@ -236,25 +266,72 @@ ThemeData tamgaTheme(int index) {
       color: cardBg,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(TamgaUiTokens.panelRadius),
-        side: BorderSide(color: p.accent.withValues(alpha: .20)),
+        side: BorderSide(color: p.accent.withValues(alpha: .24)),
+      ),
+    ),
+    iconButtonTheme: IconButtonThemeData(
+      style: ButtonStyle(
+        foregroundColor: WidgetStateProperty.resolveWith((states) =>
+            states.contains(WidgetState.focused) ? TamgaUiTokens.focusAmber : primaryText),
+        backgroundColor: WidgetStateProperty.resolveWith((states) =>
+            states.contains(WidgetState.focused)
+                ? TamgaUiTokens.focusAmber.withValues(alpha: .26)
+                : Colors.transparent),
+        side: WidgetStateProperty.resolveWith((states) =>
+            states.contains(WidgetState.focused)
+                ? const BorderSide(color: TamgaUiTokens.focusAmber, width: 2.4)
+                : BorderSide.none),
+        shape: WidgetStateProperty.all(
+          RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        ),
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: ButtonStyle(
+        overlayColor: amberFocusOverlay,
+        backgroundColor: WidgetStateProperty.resolveWith((states) =>
+            states.contains(WidgetState.focused)
+                ? TamgaUiTokens.focusAmber.withValues(alpha: .22)
+                : Colors.transparent),
+        side: WidgetStateProperty.resolveWith((states) =>
+            states.contains(WidgetState.focused)
+                ? const BorderSide(color: TamgaUiTokens.focusAmber, width: 2.4)
+                : BorderSide.none),
+        shape: WidgetStateProperty.all(
+          RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        ),
       ),
     ),
     filledButtonTheme: FilledButtonThemeData(
-      style: FilledButton.styleFrom(
-        minimumSize: const Size(0, 48),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      style: ButtonStyle(
+        minimumSize: WidgetStateProperty.all(const Size(0, 48)),
+        overlayColor: amberFocusOverlay,
+        side: WidgetStateProperty.resolveWith((states) =>
+            states.contains(WidgetState.focused)
+                ? const BorderSide(color: TamgaUiTokens.focusAmber, width: 2.8)
+                : BorderSide.none),
+        shape: WidgetStateProperty.all(
+          RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        ),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
-      style: OutlinedButton.styleFrom(
-        minimumSize: const Size(0, 48),
-        side: BorderSide(color: p.accent.withValues(alpha: .4)),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      style: ButtonStyle(
+        minimumSize: WidgetStateProperty.all(const Size(0, 48)),
+        overlayColor: amberFocusOverlay,
+        backgroundColor: WidgetStateProperty.resolveWith((states) =>
+            states.contains(WidgetState.focused)
+                ? TamgaUiTokens.focusAmber.withValues(alpha: .22)
+                : Colors.transparent),
+        side: amberFocusSide,
+        shape: WidgetStateProperty.all(
+          RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        ),
       ),
     ),
     listTileTheme: ListTileThemeData(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      selectedTileColor: p.accent.withValues(alpha: .18),
+      selectedTileColor: p.accent.withValues(alpha: .22),
       iconColor: p.accent,
       titleTextStyle: TextStyle(
         fontSize: 16,
@@ -268,6 +345,10 @@ ThemeData tamgaTheme(int index) {
     ),
     inputDecorationTheme: InputDecorationTheme(
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: TamgaUiTokens.focusAmber, width: 2.4),
+      ),
     ),
   );
 }

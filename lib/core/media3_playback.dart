@@ -46,8 +46,13 @@ Future<Duration?> seekMedia3Relative({
 }) async {
   final duration = await refreshDuration();
   if (!isCurrent() || duration == null) return null;
+  final nativePosition = await controller.position;
+  if (!isCurrent()) return null;
+  final current = (nativePosition != null && nativePosition > Duration.zero)
+      ? nativePosition
+      : controller.value.position;
   final target = nextSeekTarget(
-    current: controller.value.position,
+    current: current,
     pending: pendingTarget(),
     delta: delta,
     duration: duration,

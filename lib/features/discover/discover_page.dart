@@ -25,11 +25,13 @@ class _DiscoverCollection {
     required this.title,
     required this.entries,
     this.subtitle,
+    this.ranked = false,
   });
 
   final String id;
   final String title;
   final String? subtitle;
+  final bool ranked;
   final List<({MediaItem item, String? badge})> entries;
 }
 
@@ -62,6 +64,7 @@ class _DiscoverPageState extends State<DiscoverPage> {
       return;
     }
 
+    final trPlatforms = repo.discoverTrPlatformTop10(server.id, limit: 10);
     final tamgaTrends = repo.discoverTamgaTrends(server.id);
     final continueWatching = repo.discoverContinueWatching(server.id);
     final unfinishedSeries = repo.discoverUnfinishedSeries(server.id);
@@ -85,12 +88,28 @@ class _DiscoverPageState extends State<DiscoverPage> {
               ),
           ],
         ),
+      for (final row in trPlatforms)
+        if (row.items.isNotEmpty)
+          _DiscoverCollection(
+            id: 'tr-platform-${row.platform.toLowerCase().replaceAll(' ', '-')}',
+            title: '${row.platform} • İlk 10',
+            ranked: true,
+            entries: [
+              for (final item in row.items)
+                (
+                  item: item,
+                  badge: item.rating > 0
+                      ? '★ ${item.rating.toStringAsFixed(1)}'
+                      : null,
+                ),
+            ],
+          ),
       if (tamgaTrends.isNotEmpty)
         _DiscoverCollection(
           id: 'tamga-trends',
-          title: 'Sunucuda Öne Çıkanlar • Tamga Trendleri',
+          title: 'Yerel Tamga Trendleri (TR)',
           subtitle:
-              'Sunucudaki en çok izlenen ve en yüksek puanlı içeriklere göre sıralanır.',
+              'Yalnızca TR kodlu kategorilerdeki en çok izlenen ve en yüksek puanlı içerikler.',
           entries: [
             for (final item in tamgaTrends)
               (
@@ -218,7 +237,7 @@ class _DiscoverPageState extends State<DiscoverPage> {
                       leading: Icon(Icons.explore_outlined),
                       title: Text('Keşfet listesi boş'),
                       subtitle: Text(
-                        'Öne çıkan film ve dizileri görmek için önce sağlayıcı listesini yenileyin.',
+                        'Öne çıkan TR film ve dizileri görmek için önce sağlayıcı listesini yenileyin.',
                       ),
                     ),
                   ),
@@ -253,7 +272,9 @@ class _DiscoverPageState extends State<DiscoverPage> {
                         width: 142,
                         child: TamgaActionCard(
                           autofocus: autofocus,
-                          semanticLabel: title,
+                          semanticLabel: collection.ranked
+                              ? '${index + 1}. $title'
+                              : title,
                           onActivate: () => _openItem(item),
                           onLongActivate: () => _toggleFavorite(item),
                           child: Stack(
@@ -265,6 +286,33 @@ class _DiscoverPageState extends State<DiscoverPage> {
                                     ? Icons.tv
                                     : Icons.movie,
                               ),
+                              if (collection.ranked)
+                                Positioned(
+                                  top: 6,
+                                  left: 6,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: TamgaUiTokens.obsidianBg.withValues(alpha: .88),
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(
+                                        color: TamgaUiTokens.focusAmber,
+                                        width: 1.5,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      '${index + 1}',
+                                      style: const TextStyle(
+                                        color: TamgaUiTokens.focusAmber,
+                                        fontWeight: FontWeight.w900,
+                                        fontSize: 13,
+                                      ),
+                                    ),
+                                  ),
+                                ),
                               if (isFav)
                                 Positioned(
                                   top: 6,

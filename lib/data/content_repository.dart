@@ -379,11 +379,11 @@ class ContentRepo {
           cap: 100,
         );
       case ListKind.trends:
-        // En çok izlenen 5 kategori (yerel play_count; veri yoksa sunucu puanı) ve içindeki
-        // en çok izlenen içerikler.
+        // Yalnızca TR kodlu kategorilerden en çok izlenen 5 kategori ve içindeki
+        // en çok izlenen/yüksek puanlı içerikler.
         return (
           from: 'FROM items i WHERE i.category_id IN ('
-              'SELECT i2.category_id FROM items i2 JOIN v_categories c ON c.id=i2.category_id AND $vis '
+              'SELECT i2.category_id FROM items i2 JOIN v_categories c ON c.id=i2.category_id AND $vis AND c.is_tr=1 '
               'WHERE i2.server_id=? AND i2.section=? GROUP BY i2.category_id '
               'ORDER BY SUM(i2.play_count) DESC, AVG(i2.rating) DESC LIMIT 5)',
           order: 'i.play_count DESC, i.rating DESC, i.id DESC',
@@ -747,13 +747,13 @@ class ContentRepo {
   List<MediaItem> discoverTamgaTrends(int serverId, {int limit = 20}) {
     final vis = _categoryVisibilitySql('c');
     final movies = db.select(
-      'SELECT i.* FROM items i JOIN v_categories c ON c.id=i.category_id AND $vis '
+      'SELECT i.* FROM items i JOIN v_categories c ON c.id=i.category_id AND $vis AND c.is_tr=1 '
       "WHERE i.server_id=? AND i.section='movie' "
       'ORDER BY i.play_count DESC, i.rating DESC, i.added_ts DESC, i.id DESC LIMIT ?',
       [serverId, limit * 2],
     );
     final series = db.select(
-      'SELECT i.* FROM items i JOIN v_categories c ON c.id=i.category_id AND $vis '
+      'SELECT i.* FROM items i JOIN v_categories c ON c.id=i.category_id AND $vis AND c.is_tr=1 '
       "WHERE i.server_id=? AND i.section='series' "
       'ORDER BY i.play_count DESC, i.rating DESC, i.added_ts DESC, i.id DESC LIMIT ?',
       [serverId, limit * 6],
@@ -768,6 +768,76 @@ class ContentRepo {
         return (b['id'] as int).compareTo(a['id'] as int);
       });
     return _dedupeSeriesRows(combined, limit);
+  }
+
+  static const _trPlatformSpecs = <({String label, List<String> catTokens, List<String> itemTokens})>[
+    (label: 'TR Netflix', catTokens: ['netflix', 'ntf'], itemTokens: ['netflix', 'tr-ntf', 'tr ntf']),
+    (label: 'TR Amazon', catTokens: ['amazon', 'prime'], itemTokens: ['amazon', 'prime']),
+    (label: 'TR Apple TV', catTokens: ['apple'], itemTokens: ['apple tv', 'appletv']),
+    (label: 'TR Disney', catTokens: ['disney'], itemTokens: ['disney']),
+    (label: 'TR HBO', catTokens: ['hbo', 'max'], itemTokens: ['hbo', 'tr-max', 'tr max']),
+  ];
+
+  static bool _matchesPlatformName(String foldedName, List<String> tokens) {
+    for (final t in tokens) {
+      if (t == 'max' || t == 'ntf') {
+        if (RegExp('(^|[^a-z0-9])$t([^a-z0-9]|\$)').hasMatch(foldedName)) return true;
+      } else if (foldedName.contains(t)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// TR kodlu sağlayıcı kategorilerinden 5 platform için ilk 10 içeriği döndürür.
+  List<({String platform, List<MediaItem> items})> discoverTrPlatformTop10(
+    int serverId, {
+    int limit = 10,
+  }) {
+    final vis = _categoryVisibilitySql('c');
+    final trCategories = db.select(
+      'SELECT c.id, c.name FROM v_categories c '
+      "WHERE c.server_id=? AND c.section IN ('movie','series') AND $vis AND c.is_tr=1",
+      [serverId],
+    );
+    final results = <({String platform, List<MediaItem> items})>[];
+
+    for (final spec in _trPlatformSpecs) {
+      final catIds = <int>[];
+      for (final c in trCategories) {
+        final folded = fold(c['name'] as String);
+        if (_matchesPlatformName(folded, spec.catTokens)) {
+          catIds.add(c['id'] as int);
+        }
+      }
+
+      List<MediaItem> items = const [];
+      if (catIds.isNotEmpty) {
+        final placeholders = List.filled(catIds.length, '?').join(',');
+        final rows = db.select(
+          'SELECT i.* FROM items i '
+          'WHERE i.category_id IN ($placeholders) '
+          'ORDER BY i.play_count DESC, i.rating DESC, i.added_ts DESC, i.id DESC LIMIT ?',
+          [...catIds, limit * 6],
+        );
+        items = _dedupeSeriesRows(rows, limit);
+      } else {
+        // Ayrı kategori yoksa TR kategorilerindeki öğe adlarında platform etiketi ara (örn. | TR-NTF |).
+        final likeClauses = List.filled(spec.itemTokens.length, "i.name_norm LIKE ? ESCAPE '\\'").join(' OR ');
+        final likeArgs = [for (final t in spec.itemTokens) _like(t)];
+        final rows = db.select(
+          'SELECT i.* FROM items i '
+          'JOIN v_categories c ON c.id=i.category_id AND $vis AND c.is_tr=1 '
+          "WHERE i.server_id=? AND i.section IN ('movie','series') AND ($likeClauses) "
+          'ORDER BY i.play_count DESC, i.rating DESC, i.added_ts DESC, i.id DESC LIMIT ?',
+          [serverId, ...likeArgs, limit * 6],
+        );
+        items = _dedupeSeriesRows(rows, limit);
+      }
+
+      results.add((platform: spec.label, items: items));
+    }
+    return results;
   }
 
   List<MediaItem> discoverFavorites(int serverId, {int limit = 20}) {

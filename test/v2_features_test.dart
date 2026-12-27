@@ -18,6 +18,7 @@ import 'package:iptv_player/features/common/cinema.dart';
 import 'package:iptv_player/features/common/widgets.dart';
 import 'package:iptv_player/features/discover/discover_page.dart';
 import 'package:iptv_player/features/browse/browse_page.dart';
+import 'package:iptv_player/features/home/home_page.dart';
 import 'package:iptv_player/features/settings/backup_service.dart';
 import 'package:iptv_player/features/settings/theme_selector_page.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -181,12 +182,15 @@ void main() {
       url: 'https://demo.test/list.m3u',
     ));
     final writer = CatalogWriter(db, server.id);
-    final movieCat = writer.category(Section.movie, 'm', 'Filmler');
-    final seriesCat = writer.category(Section.series, 's', 'Diziler');
+    final movieCat = writer.category(Section.movie, 'm', 'TR Filmler');
+    final seriesCat = writer.category(Section.series, 's', 'TR Diziler');
+    final foreignCat = writer.category(Section.movie, 'de', 'DE Filmler');
     writer.item(Section.movie, movieCat, 'mov-1', 'Karanlık Gece',
         url: 'https://demo.test/m1.mp4', added: 500, rating: 8.4);
     writer.item(Section.movie, movieCat, 'mov-2', 'Yeni Şafak',
         url: 'https://demo.test/m2.mp4', added: 900, rating: 7.5);
+    writer.item(Section.movie, foreignCat, 'mov-de', 'Berlin Film',
+        url: 'https://demo.test/de.mp4', added: 950, rating: 9.9);
     writer.item(Section.series, seriesCat, 'ep-1', 'Kuzey S01E01',
         url: 'https://demo.test/s1e1.mp4', added: 700, rating: 9.0);
     writer.item(Section.series, seriesCat, 'ep-2', 'Kuzey S01E02',
@@ -201,6 +205,12 @@ void main() {
     repo.saveProgress(progressKeyFor(mov1), 120000, 3600000);
     repo.markEpisodeWatched(server.id, repo.seriesKey(seriesRep.id)!, 'ep-1');
 
+    // Verify TR-only Tamga Trends excludes non-TR categories (DE Filmler).
+    final trTrends = repo.discoverTamgaTrends(server.id);
+    expect(trTrends.any((e) => e.extId == 'mov-de'), isFalse);
+    final listTrends = repo.page(ListSpec(server.id, Section.movie, ListKind.trends), 0, 20);
+    expect(listTrends.any((e) => e.extId == 'mov-de'), isFalse);
+
     // Verify grouped series appears once in Discover collections.
     final recent = repo.discoverRecentlyAdded(server.id);
     expect(recent.where((e) => e.section == Section.series).length, 1);
@@ -210,7 +220,8 @@ void main() {
     expect(unfinished.single.next?.label, 'S01E02');
 
     final unwatched = repo.discoverUnwatchedMovies(server.id);
-    expect(unwatched.map((e) => e.extId).toList(), ['mov-2']);
+    expect(unwatched.map((e) => e.extId), contains('mov-2'));
+    expect(unwatched.map((e) => e.extId), isNot(contains('mov-1')));
 
     await tester.pumpWidget(MaterialApp(
       theme: tamgaTheme(0),
@@ -219,7 +230,7 @@ void main() {
     await tester.pump();
 
     expect(find.text('İzlemeye Devam Et'), findsOneWidget);
-    expect(find.text('Sunucuda Öne Çıkanlar • Tamga Trendleri'), findsOneWidget);
+    expect(find.text('Yerel Tamga Trendleri (TR)'), findsOneWidget);
     await tester.scrollUntilVisible(
       find.text('Yarım Kalan Diziler'),
       200,
@@ -669,5 +680,86 @@ void main() {
     expect(settings.read('theme_index'), '10');
     expect(repo.activeProfile().themeIndex, 10);
     tamgaThemeIndex.value = 0;
+  });
+
+  test('TR platform Top 10 returns at most 10 TR items per platform in requested order', () {
+    final db = AppDb.openAt(':memory:');
+    try {
+      final repo = ContentRepo(db);
+      final server = repo.saveServer(const Server(
+        id: 0,
+        name: 'TR Provider',
+        type: SourceType.m3uUrl,
+        url: 'https://tr.test/list.m3u',
+      ));
+      final writer = CatalogWriter(db, server.id);
+      final ntf = writer.category(Section.movie, 'ntf', 'TR Netflix Filmler');
+      final amz = writer.category(Section.movie, 'amz', 'TR Amazon Prime');
+      final foreignNtf = writer.category(Section.movie, 'de-ntf', 'DE Netflix');
+      for (var i = 1; i <= 12; i++) {
+        writer.item(Section.movie, ntf, 'ntf-$i', 'Netflix Film $i',
+            url: 'https://tr.test/n$i.mp4', rating: i.toDouble());
+      }
+      writer.item(Section.movie, amz, 'amz-1', 'Amazon Film 1',
+          url: 'https://tr.test/a1.mp4', rating: 8.5);
+      writer.item(Section.movie, foreignNtf, 'de-1', 'German Netflix',
+          url: 'https://tr.test/de1.mp4', rating: 10.0);
+      writer.dispose();
+
+      final rows = repo.discoverTrPlatformTop10(server.id, limit: 10);
+      expect(rows.map((r) => r.platform).toList(), [
+        'TR Netflix',
+        'TR Amazon',
+        'TR Apple TV',
+        'TR Disney',
+        'TR HBO',
+      ]);
+      expect(rows[0].items.length, 10);
+      expect(rows[0].items.any((e) => e.extId == 'de-1'), isFalse);
+      expect(rows[1].items.map((e) => e.extId).toList(), ['amz-1']);
+    } finally {
+      db.dispose();
+    }
+  });
+
+  testWidgets('HomePage shows only the 6 streamlined main menu tiles', (tester) async {
+    final db = AppDb.openAt(':memory:');
+    addTearDown(db.dispose);
+    final repo = ContentRepo(db);
+    final settings = SettingsStore(db);
+    final server = repo.saveServer(const Server(
+      id: 0,
+      name: 'Demo',
+      type: SourceType.m3uUrl,
+      url: 'https://demo.test/list.m3u',
+    ));
+
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        repoProvider.overrideWithValue(repo),
+        settingsProvider.overrideWithValue(settings),
+        pinProvider.overrideWithValue(PinService(settings)),
+      ],
+      child: MaterialApp(
+        theme: tamgaTheme(0),
+        home: HomePage(server: server),
+      ),
+    ));
+    await tester.pump();
+
+    for (final label in [
+      'Canlı TV',
+      'Dizi',
+      'Film',
+      'Tamga Keşfet',
+      'Yerel Medya',
+      'Bağlantı tanılama',
+    ]) {
+      expect(find.text(label), findsOneWidget);
+    }
+    expect(find.text('Yayın Rehberi'), findsNothing);
+    expect(find.text('Canlı favorileri'), findsNothing);
+    expect(find.text('Film favorileri'), findsNothing);
+    expect(find.text('Dizi favorileri'), findsNothing);
   });
 }

@@ -12,8 +12,10 @@ import '../../core/device_profile.dart';
 import '../../core/models.dart';
 import '../../core/providers.dart';
 import '../../core/settings.dart';
+import '../../core/tamga_themes.dart';
 import '../../core/tamga_ui_tokens.dart';
 import '../../core/util/back_key_latch.dart';
+import '../../core/util/controls_hide_timer.dart';
 import '../../core/util/live_preview.dart';
 import '../../core/util/browse_initial_selection.dart';
 import '../../core/util/series.dart';
@@ -68,9 +70,16 @@ class _State extends ConsumerState<BrowsePage> {
   late final Future<void> _deviceReady;
   bool _isAndroidTv = false,
       _previewFullscreen = false,
+      _previewFullscreenControls = true,
       _previewLoading = false,
       _showPreviewTechInfo = false;
   final _previewBackKeyLatch = BackKeyLatch();
+  late final ControlsHideTimer _previewHide = ControlsHideTimer(() {
+    if (mounted && _previewFullscreen) {
+      setState(() => _previewFullscreenControls = false);
+    }
+  });
+  DateTime? _leftPreviewFullscreenAt;
   MediaItem? _previewItem;
   int? _previewIndex;
   String? _previewError;
@@ -248,7 +257,7 @@ class _State extends ConsumerState<BrowsePage> {
             activatedItemId: it.id,
             previewReadyOrLoading: _previewController != null || _previewLoading,
           )) {
-            setState(() => _previewFullscreen = true);
+            _enterPreviewFullscreen();
             return;
           }
           await _previewLiveChannel(it, index: i);
@@ -368,6 +377,58 @@ class _State extends ConsumerState<BrowsePage> {
     if (nextItem != null) {
       unawaited(_previewLiveChannel(nextItem, index: nextIdx));
     }
+  }
+
+  void _enterPreviewFullscreen() {
+    setState(() {
+      _previewFullscreen = true;
+      _previewFullscreenControls = true;
+    });
+    _previewHide.reset(suspended: false);
+  }
+
+  void _pokePreviewFullscreenControls() {
+    if (!_previewFullscreenControls && mounted) {
+      setState(() => _previewFullscreenControls = true);
+    }
+    _previewHide.reset(suspended: false);
+  }
+
+  Widget _liveThemeTopLogo({double size = 40}) {
+    final palette = currentTamgaPalette();
+    final path = palette.emblemAssetPath;
+    if (!palette.isPremiumCollection || path == null) {
+      return const SizedBox.shrink();
+    }
+    return Positioned(
+      top: 10,
+      left: 0,
+      right: 0,
+      child: SafeArea(
+        bottom: false,
+        child: IgnorePointer(
+          child: Center(
+            child: Opacity(
+              opacity: 0.62,
+              child: Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: .28),
+                  shape: BoxShape.circle,
+                ),
+                child: Image.asset(
+                  path,
+                  width: size,
+                  height: size,
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   Widget _liveBadge() => Container(
@@ -578,6 +639,7 @@ class _State extends ConsumerState<BrowsePage> {
                   fit: StackFit.expand,
                   children: [
                     _previewVideo(),
+                    _liveThemeTopLogo(size: 28),
                     if (_previewItem != null && !_previewLoading && _previewError == null)
                       Positioned(top: 10, left: 10, child: _liveBadge()),
                   ],
@@ -657,9 +719,7 @@ class _State extends ConsumerState<BrowsePage> {
                     ),
                     const Spacer(),
                     FilledButton.tonalIcon(
-                      onPressed: controller == null
-                          ? null
-                          : () => setState(() => _previewFullscreen = true),
+                      onPressed: controller == null ? null : _enterPreviewFullscreen,
                       icon: const Icon(Icons.fullscreen),
                       label: const Text('Tam ekran'),
                     ),
@@ -725,122 +785,141 @@ class _State extends ConsumerState<BrowsePage> {
   Widget _previewFullscreenView() {
     final controller = _previewController;
     final item = _previewItem;
-    return ColoredBox(
-      color: Colors.black,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          Positioned.fill(child: RepaintBoundary(child: _previewVideo())),
-          Align(
-            alignment: Alignment.bottomCenter,
-            child: SafeArea(
-              top: false,
-              child: Container(
-                margin: const EdgeInsets.all(16),
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                decoration: TamgaUiTokens.glassPanel(
-                  surfaceColor: TamgaUiTokens.glassSurfaceStrong,
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () {
+        if (_previewFullscreenControls) {
+          _previewHide.cancel();
+          setState(() => _previewFullscreenControls = false);
+        } else {
+          _pokePreviewFullscreenControls();
+        }
+      },
+      child: ColoredBox(
+        color: Colors.black,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Positioned.fill(child: RepaintBoundary(child: _previewVideo())),
+            _liveThemeTopLogo(size: 42),
+            if (_previewFullscreenControls)
+              Align(
+                alignment: Alignment.bottomCenter,
+                child: SafeArea(
+                  top: false,
+                  child: Container(
+                    margin: const EdgeInsets.all(16),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    decoration: TamgaUiTokens.glassPanel(
+                      surfaceColor: TamgaUiTokens.glassSurfaceStrong,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        if (_previewIndex != null)
-                          Container(
-                            margin: const EdgeInsets.only(right: 10),
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: TamgaUiTokens.focusAmber.withValues(alpha: .22),
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(
-                                color: TamgaUiTokens.focusAmber,
-                                width: 1.5,
-                              ),
-                            ),
-                            child: Text(
-                              '${_previewIndex! + 1}',
-                              style: const TextStyle(
-                                color: TamgaUiTokens.focusAmber,
-                                fontWeight: FontWeight.w800,
-                                fontSize: 15,
-                              ),
-                            ),
-                          ),
-                        if (item?.logo != null && item!.logo!.isNotEmpty) ...[
-                          PosterImage(item.logo, size: 36, fit: BoxFit.contain),
-                          const SizedBox(width: 10),
-                        ],
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Flexible(
-                                    child: Text(
-                                      item?.name ?? 'Canlı TV',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: TamgaUiTokens.textPrimary,
-                                        fontSize: 17,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
+                        Row(
+                          children: [
+                            if (_previewIndex != null)
+                              Container(
+                                margin: const EdgeInsets.only(right: 10),
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: TamgaUiTokens.focusAmber.withValues(alpha: .22),
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(
+                                    color: TamgaUiTokens.focusAmber,
+                                    width: 1.5,
                                   ),
-                                  const SizedBox(width: 8),
-                                  _liveBadge(),
+                                ),
+                                child: Text(
+                                  '${_previewIndex! + 1}',
+                                  style: const TextStyle(
+                                    color: TamgaUiTokens.focusAmber,
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 15,
+                                  ),
+                                ),
+                              ),
+                            if (item?.logo != null && item!.logo!.isNotEmpty) ...[
+                              PosterImage(item.logo, size: 36, fit: BoxFit.contain),
+                              const SizedBox(width: 10),
+                            ],
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Flexible(
+                                        child: Text(
+                                          item?.name ?? 'Canlı TV',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            color: TamgaUiTokens.textPrimary,
+                                            fontSize: 17,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      _liveBadge(),
+                                    ],
+                                  ),
+                                  if (item != null) ...[
+                                    const SizedBox(height: 3),
+                                    NowNextBar(repo: repo, item: item),
+                                  ],
                                 ],
                               ),
-                              if (item != null) ...[
-                                const SizedBox(height: 3),
-                                NowNextBar(repo: repo, item: item),
-                              ],
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: [
+                              IconButton(
+                                tooltip: 'Önceki kanal',
+                                onPressed: (_previewIndex ?? 0) > 0
+                                    ? () {
+                                        _stepPreviewChannel(-1);
+                                        _pokePreviewFullscreenControls();
+                                      }
+                                    : null,
+                                icon: const Icon(Icons.skip_previous, color: Colors.white),
+                              ),
+                              _previewPlayPause(controller, color: Colors.white),
+                              IconButton(
+                                tooltip: 'Sonraki kanal',
+                                onPressed: _previewIndex != null && _previewIndex! + 1 < src.total
+                                    ? () {
+                                        _stepPreviewChannel(1);
+                                        _pokePreviewFullscreenControls();
+                                      }
+                                    : null,
+                                icon: const Icon(Icons.skip_next, color: Colors.white),
+                              ),
+                              const SizedBox(width: 8),
+                              OutlinedButton.icon(
+                                autofocus: true,
+                                onPressed: _leavePreviewFullscreen,
+                                icon: const Icon(Icons.fullscreen_exit, color: Colors.white, size: 18),
+                                label: const Text(
+                                  'Ön İzlemeye Dön',
+                                  style: TextStyle(color: Colors.white),
+                                ),
+                              ),
                             ],
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 8),
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: [
-                          IconButton(
-                            tooltip: 'Önceki kanal',
-                            onPressed: (_previewIndex ?? 0) > 0
-                                ? () => _stepPreviewChannel(-1)
-                                : null,
-                            icon: const Icon(Icons.skip_previous, color: Colors.white),
-                          ),
-                          _previewPlayPause(controller, color: Colors.white),
-                          IconButton(
-                            tooltip: 'Sonraki kanal',
-                            onPressed: _previewIndex != null && _previewIndex! + 1 < src.total
-                                ? () => _stepPreviewChannel(1)
-                                : null,
-                            icon: const Icon(Icons.skip_next, color: Colors.white),
-                          ),
-                          const SizedBox(width: 8),
-                          OutlinedButton.icon(
-                            autofocus: true,
-                            onPressed: _leavePreviewFullscreen,
-                            icon: const Icon(Icons.fullscreen_exit, color: Colors.white, size: 18),
-                            label: const Text(
-                              'Ön İzlemeye Dön',
-                              style: TextStyle(color: Colors.white),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -865,8 +944,8 @@ class _State extends ConsumerState<BrowsePage> {
   }
 
   KeyEventResult _onPreviewFullscreenKey(FocusNode _, KeyEvent event) {
-    final isBack = event.logicalKey == LogicalKeyboardKey.escape ||
-        event.logicalKey == LogicalKeyboardKey.goBack;
+    final k = event.logicalKey;
+    final isBack = k == LogicalKeyboardKey.escape || k == LogicalKeyboardKey.goBack;
     if (event is KeyUpEvent) {
       if (isBack) _previewBackKeyLatch.release();
       return KeyEventResult.ignored;
@@ -877,12 +956,26 @@ class _State extends ConsumerState<BrowsePage> {
       _leavePreviewFullscreen();
       return KeyEventResult.handled;
     }
+    if (event is KeyDownEvent) {
+      final isConfirm = k == LogicalKeyboardKey.select ||
+          k == LogicalKeyboardKey.enter ||
+          k == LogicalKeyboardKey.numpadEnter ||
+          k == LogicalKeyboardKey.space;
+      if (!_previewFullscreenControls) {
+        _pokePreviewFullscreenControls();
+        return isConfirm ? KeyEventResult.handled : KeyEventResult.ignored;
+      }
+      _previewHide.reset(suspended: false);
+    }
     return KeyEventResult.ignored;
   }
 
   void _leavePreviewFullscreen() {
+    _previewHide.cancel();
+    _leftPreviewFullscreenAt = DateTime.now();
     setState(() {
       _previewFullscreen = false;
+      _previewFullscreenControls = true;
       _rememberedFocusExtId = _previewItem?.extId;
     });
     _restoreContentPosition();
@@ -1249,7 +1342,10 @@ class _State extends ConsumerState<BrowsePage> {
           !_previewFullscreen && section == Section.live ? _liveHintBar() : null,
       body: CinemaBackdrop(
        child: PopScope<void>(
-        canPop: !_previewFullscreen,
+        canPop: !_previewFullscreen &&
+            (_leftPreviewFullscreenAt == null ||
+                DateTime.now().difference(_leftPreviewFullscreenAt!) >
+                    const Duration(milliseconds: 650)),
         onPopInvokedWithResult: (didPop, _) {
           if (!didPop && _previewFullscreen) {
             _leavePreviewFullscreen();
@@ -1292,6 +1388,7 @@ class _State extends ConsumerState<BrowsePage> {
 
   @override
   void dispose() {
+    _previewHide.cancel();
     _previewGeneration++;
     final controller = _previewController;
     if (controller != null) unawaited(controller.dispose());

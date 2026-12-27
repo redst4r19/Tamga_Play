@@ -1,25 +1,21 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/models.dart';
 import '../../core/providers.dart';
 import '../../core/tamga_ui_tokens.dart';
 import '../browse/browse_page.dart';
-import '../diagnostics/connection_diagnostics_page.dart';
 import '../common/cinema.dart';
 import '../common/pin_dialog.dart';
-import '../discover/discover_page.dart';
 import '../common/sync_ui.dart';
-import '../epg/epg_page.dart';
+import '../diagnostics/connection_diagnostics_page.dart';
+import '../discover/discover_page.dart';
 import '../search/search_page.dart';
 import '../servers/server_select_page.dart';
 import '../settings/family_profiles_page.dart';
 import '../settings/settings_page.dart';
 
-/// Ana menü: Canlı TV, Dizi, Film, Yayın Rehberi, Yerel Medya.
+/// Sadeleştirilmiş ana menü: Canlı TV, Dizi, Film, Tamga Keşfet, Yerel Medya, Bağlantı Tanılama.
 class HomePage extends ConsumerWidget {
   const HomePage({super.key, required this.server});
   final Server server;
@@ -41,43 +37,16 @@ class HomePage extends ConsumerWidget {
       (Icons.tv, 'Dizi', () => go(BrowsePage(server: server, section: Section.series))),
       (Icons.movie_outlined, 'Film', () => go(BrowsePage(server: server, section: Section.movie))),
       (Icons.explore_outlined, 'Tamga Keşfet', () => go(DiscoverPage(server: server, repo: repo))),
-      (Icons.event_note, 'Yayın Rehberi', () => go(EpgPage(server: server))),
-      (Icons.folder_open, 'Yerel Medya',
-          () => go(const BrowsePage(server: Server.local, section: Section.local))),
       (
-        Icons.star_border,
-        'Canlı favorileri',
-        () => go(BrowsePage(
-              server: server,
-              section: Section.live,
-              initialListKind: ListKind.favorites,
-            ))
-      ),
-      (
-        Icons.movie_outlined,
-        'Film favorileri',
-        () => go(BrowsePage(
-              server: server,
-              section: Section.movie,
-              initialListKind: ListKind.favorites,
-            ))
-      ),
-      (
-        Icons.tv,
-        'Dizi favorileri',
-        () => go(BrowsePage(
-              server: server,
-              section: Section.series,
-              initialListKind: ListKind.favorites,
-            ))
+        Icons.folder_open,
+        'Yerel Medya',
+        () => go(const BrowsePage(server: Server.local, section: Section.local)),
       ),
       (
         Icons.speed,
         'Bağlantı tanılama',
-        () => go(ConnectionDiagnosticsPage(server: server, repo: repo))
+        () => go(ConnectionDiagnosticsPage(server: server, repo: repo)),
       ),
-      if (Platform.isAndroid)
-        (Icons.exit_to_app, 'Uygulamadan çık', () => SystemNavigator.pop()),
     ];
 
     return ValueListenableBuilder<int>(
@@ -126,20 +95,25 @@ class HomePage extends ConsumerWidget {
           extendBodyBehindAppBar: true,
           body: CinemaBackdrop(
             child: SafeArea(
-              child: GridView.extent(
-                maxCrossAxisExtent: 220,
-                padding: const EdgeInsets.all(16),
-                mainAxisSpacing: TamgaUiTokens.gridSpacing,
-                crossAxisSpacing: TamgaUiTokens.gridSpacing,
-                children: [
-                  for (var i = 0; i < tiles.length; i++)
-                    CinemaTile(
-                      autofocus: i == 0,
-                      icon: tiles[i].$1,
-                      label: tiles[i].$2,
-                      onTap: tiles[i].$3,
-                    ),
-                ],
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1020),
+                  child: GridView.extent(
+                    maxCrossAxisExtent: 280,
+                    padding: const EdgeInsets.all(20),
+                    mainAxisSpacing: TamgaUiTokens.gridSpacing + 4,
+                    crossAxisSpacing: TamgaUiTokens.gridSpacing + 4,
+                    children: [
+                      for (var i = 0; i < tiles.length; i++)
+                        CinemaTile(
+                          autofocus: i == 0,
+                          icon: tiles[i].$1,
+                          label: tiles[i].$2,
+                          onTap: tiles[i].$3,
+                        ),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),

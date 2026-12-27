@@ -10,9 +10,11 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.text.CueGroup
 import androidx.media3.exoplayer.ExoPlayer
@@ -46,6 +48,8 @@ constructor(
 
   private val mainHandler = Handler(Looper.getMainLooper())
   private var isDisposed = false
+  private var userDisabledSubtitles = false
+  private var autoSelectedSubtitle = false
   private var subtitleCueListener: ((List<String>) -> Unit)? = null
   private var lastSubtitleCues: List<String> = emptyList()
   private val subtitleListener =
@@ -54,9 +58,14 @@ constructor(
         override fun onCues(cueGroup: CueGroup) {
           lastSubtitleCues =
               cueGroup.cues.mapNotNull { cue ->
-                cue.text?.toString()?.takeIf { text -> text.isNotBlank() }
+                cue.text?.toString()?.trim()?.takeIf { text -> text.isNotEmpty() }
               }
           subtitleCueListener?.invoke(lastSubtitleCues)
+        }
+
+        @OptIn(UnstableApi::class)
+        override fun onTracksChanged(tracks: Tracks) {
+          maybeAutoSelectPreferredSubtitle(tracks)
         }
       }
 
@@ -154,20 +163,66 @@ constructor(
   }
 
   @OptIn(UnstableApi::class)
+  private fun maybeAutoSelectPreferredSubtitle(tracks: Tracks) {
+    if (userDisabledSubtitles || autoSelectedSubtitle) return
+    val trackSelector = exoPlayer.trackSelector as? DefaultTrackSelector ?: return
+    var bestTurkish: Pair<Tracks.Group, Int>? = null
+    var firstRenderable: Pair<Tracks.Group, Int>? = null
+    for (group in tracks.groups) {
+      if (group.type != C.TRACK_TYPE_TEXT) continue
+      for (trackIndex in 0 until group.length) {
+        val format = group.getTrackFormat(trackIndex)
+        if (!isRenderableTextSubtitle(format.sampleMimeType, format.codecs)) continue
+        if (group.isTrackSelected(trackIndex)) {
+          autoSelectedSubtitle = true
+          return
+        }
+        if (firstRenderable == null) firstRenderable = group to trackIndex
+        val lang = (format.language ?: "").lowercase()
+        val label = (format.label ?: "").lowercase()
+        if (bestTurkish == null &&
+            (lang == "tr" ||
+                lang == "tur" ||
+                lang.startsWith("tr-") ||
+                label.contains("turk") ||
+                label.contains("türk"))) {
+          bestTurkish = group to trackIndex
+        }
+      }
+    }
+    val chosen = bestTurkish ?: firstRenderable ?: return
+    autoSelectedSubtitle = true
+    val override = TrackSelectionOverride(chosen.first.mediaTrackGroup, chosen.second)
+    trackSelector.setParameters(
+        trackSelector
+            .buildUponParameters()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            .setOverrideForType(override)
+            .build())
+  }
+
+  @OptIn(UnstableApi::class)
   fun getSubtitleTracks(): List<Map<String, Any?>> = buildList {
     exoPlayer.currentTracks.groups.forEachIndexed { groupIndex, group ->
       if (group.type != C.TRACK_TYPE_TEXT) return@forEachIndexed
       for (trackIndex in 0 until group.length) {
         val format = group.getTrackFormat(trackIndex)
-        val mimeType = format.sampleMimeType ?: continue
-        if (!isRenderableTextSubtitle(mimeType)) continue
+        val rawMime = format.sampleMimeType
+        val codecs = format.codecs
+        if (!isRenderableTextSubtitle(rawMime, codecs)) continue
+        val effectiveMime =
+            if (rawMime == MimeTypes.APPLICATION_MEDIA3_CUES && !codecs.isNullOrBlank()) {
+              codecs
+            } else {
+              rawMime ?: codecs ?: "text/plain"
+            }
         add(
             mapOf(
                 "groupIndex" to groupIndex,
                 "trackIndex" to trackIndex,
                 "label" to format.label,
                 "language" to format.language,
-                "mimeType" to mimeType,
+                "mimeType" to effectiveMime,
                 "selected" to group.isTrackSelected(trackIndex)))
       }
     }
@@ -182,10 +237,12 @@ constructor(
     val group = groups[groupIndex]
     require(group.type == C.TRACK_TYPE_TEXT) { "Selected track group is not text" }
     require(trackIndex in 0 until group.length) { "Subtitle track index is out of bounds" }
-    val mimeType = group.getTrackFormat(trackIndex).sampleMimeType
-    require(mimeType != null && isRenderableTextSubtitle(mimeType)) {
+    val format = group.getTrackFormat(trackIndex)
+    require(isRenderableTextSubtitle(format.sampleMimeType, format.codecs)) {
       "Selected subtitle format cannot be rendered as text"
     }
+    userDisabledSubtitles = false
+    autoSelectedSubtitle = true
     val override = TrackSelectionOverride(group.mediaTrackGroup, trackIndex)
     trackSelector.setParameters(
         trackSelector
@@ -201,6 +258,7 @@ constructor(
   fun disableSubtitleTracks() {
     val trackSelector = exoPlayer.trackSelector as? DefaultTrackSelector
     checkNotNull(trackSelector) { "Cannot disable subtitle tracks: track selector is null" }
+    userDisabledSubtitles = true
     trackSelector.setParameters(
         trackSelector
             .buildUponParameters()
@@ -211,9 +269,19 @@ constructor(
     subtitleCueListener?.invoke(lastSubtitleCues)
   }
 
+  @OptIn(UnstableApi::class)
   fun setSubtitleCueListener(listener: ((List<String>) -> Unit)?) {
     subtitleCueListener = listener
-    listener?.invoke(lastSubtitleCues)
+    if (listener != null) {
+      if (lastSubtitleCues.isEmpty()) {
+        val current =
+            exoPlayer.currentCues.cues.mapNotNull { cue ->
+              cue.text?.toString()?.trim()?.takeIf { text -> text.isNotEmpty() }
+            }
+        if (current.isNotEmpty()) lastSubtitleCues = current
+      }
+      listener.invoke(lastSubtitleCues)
+    }
   }
 
   override fun getBufferedPosition(): Long {
@@ -468,24 +536,29 @@ constructor(
   }
 
   private companion object {
-    fun isRenderableTextSubtitle(mimeType: String): Boolean {
-      val normalized = mimeType.lowercase()
-      if (normalized.contains("pgs") ||
-          normalized.contains("dvbsubs") ||
-          normalized.contains("vobsub")) {
-        return false
-      }
-      return normalized.startsWith("text/") ||
-          normalized.contains("vtt") ||
-          normalized.contains("ttml") ||
-          normalized.contains("subrip") ||
-          normalized.contains("srt") ||
-          normalized.contains("ssa") ||
-          normalized.contains("ass") ||
-          normalized.contains("substation") ||
-          normalized.contains("tx3g") ||
-          normalized.contains("cea-608") ||
-          normalized.contains("cea-708")
+    @OptIn(UnstableApi::class)
+    fun isRenderableTextSubtitle(mimeType: String?, codecs: String? = null): Boolean {
+      val normalized = (mimeType ?: "").lowercase()
+      val normalizedCodecs = (codecs ?: "").lowercase()
+      if (normalized.isEmpty() && normalizedCodecs.isEmpty()) return false
+      fun isBitmap(value: String) =
+          value.contains("pgs") || value.contains("dvbsubs") || value.contains("vobsub")
+      if (isBitmap(normalized) || isBitmap(normalizedCodecs)) return false
+      // Media3 1.4+ extracts text subtitles (SRT/ASS/SSA/VTT/TTML) as application/x-media3-cues.
+      if (normalized == MimeTypes.APPLICATION_MEDIA3_CUES) return true
+      fun isText(value: String) =
+          value.startsWith("text/") ||
+              value.contains("vtt") ||
+              value.contains("ttml") ||
+              value.contains("subrip") ||
+              value.contains("srt") ||
+              value.contains("ssa") ||
+              value.contains("ass") ||
+              value.contains("substation") ||
+              value.contains("tx3g") ||
+              value.contains("cea-608") ||
+              value.contains("cea-708")
+      return isText(normalized) || isText(normalizedCodecs)
     }
 
     fun setAudioAttributes(exoPlayer: ExoPlayer, isMixMode: Boolean) {
