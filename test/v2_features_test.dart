@@ -489,8 +489,8 @@ void main() {
                 child: const SizedBox(width: 120, height: 80, child: Text('Card')),
               ),
               SizedBox(
-                width: 140,
-                height: 120,
+                width: 180,
+                height: 160,
                 child: CinemaTile(
                   icon: Icons.live_tv,
                   label: 'Canlı TV',
