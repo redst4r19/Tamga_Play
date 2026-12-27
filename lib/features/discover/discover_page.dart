@@ -44,20 +44,33 @@ class DiscoverPage extends StatefulWidget {
 }
 
 class _DiscoverPageState extends State<DiscoverPage> {
-  List<_DiscoverCollection> _buildCollections() {
+  List<_DiscoverCollection> _collections = const [];
+  final Map<int, double?> _progressCache = {};
+  final Set<int> _favIds = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCollections();
+  }
+
+  void _loadCollections() {
     final server = widget.server;
     final repo = widget.repo;
-    if (server == null || repo == null) return const [];
+    if (server == null || repo == null) {
+      _collections = const [];
+      return;
+    }
 
+    final tamgaTrends = repo.discoverTamgaTrends(server.id);
     final continueWatching = repo.discoverContinueWatching(server.id);
     final unfinishedSeries = repo.discoverUnfinishedSeries(server.id);
     final newEpisodes = repo.discoverNewEpisodes(server.id);
     final recentlyAdded = repo.discoverRecentlyAdded(server.id);
-    final tamgaTrends = repo.discoverTamgaTrends(server.id);
     final favorites = repo.discoverFavorites(server.id);
     final unwatchedMovies = repo.discoverUnwatchedMovies(server.id);
 
-    final collections = <_DiscoverCollection>[
+    _collections = <_DiscoverCollection>[
       if (continueWatching.isNotEmpty)
         _DiscoverCollection(
           id: 'continue-watching',
@@ -68,6 +81,22 @@ class _DiscoverPageState extends State<DiscoverPage> {
                 item: item,
                 badge: item.section == Section.series
                     ? repo.nextEpisode(item)?.label
+                    : null,
+              ),
+          ],
+        ),
+      if (tamgaTrends.isNotEmpty)
+        _DiscoverCollection(
+          id: 'tamga-trends',
+          title: 'Sunucuda Öne Çıkanlar • Tamga Trendleri',
+          subtitle:
+              'Sunucudaki en çok izlenen ve en yüksek puanlı içeriklere göre sıralanır.',
+          entries: [
+            for (final item in tamgaTrends)
+              (
+                item: item,
+                badge: item.rating > 0
+                    ? '★ ${item.rating.toStringAsFixed(1)}'
                     : null,
               ),
           ],
@@ -86,14 +115,6 @@ class _DiscoverPageState extends State<DiscoverPage> {
               ),
           ],
         ),
-      if (newEpisodes.isNotEmpty)
-        _DiscoverCollection(
-          id: 'new-episodes',
-          title: 'Yeni Bölümler',
-          entries: [
-            for (final item in newEpisodes) (item: item, badge: null),
-          ],
-        ),
       if (recentlyAdded.isNotEmpty)
         _DiscoverCollection(
           id: 'recently-added',
@@ -102,21 +123,12 @@ class _DiscoverPageState extends State<DiscoverPage> {
             for (final item in recentlyAdded) (item: item, badge: null),
           ],
         ),
-      if (tamgaTrends.isNotEmpty)
+      if (newEpisodes.isNotEmpty)
         _DiscoverCollection(
-          id: 'tamga-trends',
-          title: 'Tamga Trendleri',
-          subtitle:
-              'Yerel izleme geçmişi ve sağlayıcı puanına göre sıralanır; '
-              'sunucunun sağlamadığı istatistikler uydurulmaz.',
+          id: 'new-episodes',
+          title: 'Yeni Bölümler',
           entries: [
-            for (final item in tamgaTrends)
-              (
-                item: item,
-                badge: item.rating > 0
-                    ? item.rating.toStringAsFixed(1)
-                    : null,
-              ),
+            for (final item in newEpisodes) (item: item, badge: null),
           ],
         ),
       if (favorites.isNotEmpty)
@@ -136,7 +148,21 @@ class _DiscoverPageState extends State<DiscoverPage> {
           ],
         ),
     ];
-    return collections;
+
+    _progressCache.clear();
+    _favIds.clear();
+    for (final c in _collections) {
+      for (final e in c.entries) {
+        final item = e.item;
+        if (!_progressCache.containsKey(item.id)) {
+          final pr = repo.progress(progressKeyFor(item));
+          _progressCache[item.id] = (pr != null && pr.dur > 0 && pr.pos > 0)
+              ? (pr.pos / pr.dur).clamp(0.0, 1.0).toDouble()
+              : null;
+          if (repo.isFav(item)) _favIds.add(item.id);
+        }
+      }
+    }
   }
 
   String _displayTitle(MediaItem item) {
@@ -153,14 +179,14 @@ class _DiscoverPageState extends State<DiscoverPage> {
         builder: (_) => DetailPage(server: server, item: item),
       ),
     );
-    if (mounted) setState(() {});
+    if (mounted) setState(_loadCollections);
   }
 
   void _toggleFavorite(MediaItem item) {
     final repo = widget.repo;
     if (repo == null) return;
     final added = repo.toggleFav(item);
-    setState(() {});
+    setState(_loadCollections);
     snack(
       context,
       added
@@ -171,23 +197,33 @@ class _DiscoverPageState extends State<DiscoverPage> {
 
   @override
   Widget build(BuildContext context) {
-    final collections = _buildCollections();
-    final repo = widget.repo;
+    final hasServer = widget.server != null && widget.repo != null;
     var firstCardAssigned = false;
 
     return Scaffold(
       extendBodyBehindAppBar: true,
       appBar: AppBar(
-        title: Text(
-          widget.server == null ? 'Keşfet • Türkiye' : 'Tamga Keşfet',
-        ),
+        title: Text(hasServer ? 'Tamga Keşfet' : 'Keşfet • Türkiye'),
       ),
       body: CinemaBackdrop(
         child: SafeArea(
           child: ListView(
             padding: const EdgeInsets.only(bottom: 24),
             children: [
-              for (final collection in collections) ...[
+              if (hasServer && _collections.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Card(
+                    child: ListTile(
+                      leading: Icon(Icons.explore_outlined),
+                      title: Text('Keşfet listesi boş'),
+                      subtitle: Text(
+                        'Öne çıkan film ve dizileri görmek için önce sağlayıcı listesini yenileyin.',
+                      ),
+                    ),
+                  ),
+                ),
+              for (final collection in _collections) ...[
                 CinemaSectionTitle(collection.title),
                 if (collection.subtitle != null)
                   Padding(
@@ -208,11 +244,8 @@ class _DiscoverPageState extends State<DiscoverPage> {
                     itemBuilder: (context, index) {
                       final entry = collection.entries[index];
                       final item = entry.item;
-                      final isFav = repo?.isFav(item) ?? false;
-                      final pr = repo?.progress(progressKeyFor(item));
-                      final progress = (pr != null && pr.dur > 0 && pr.pos > 0)
-                          ? (pr.pos / pr.dur).clamp(0.0, 1.0).toDouble()
-                          : null;
+                      final isFav = _favIds.contains(item.id);
+                      final progress = _progressCache[item.id];
                       final title = _displayTitle(item);
                       final autofocus = !firstCardAssigned;
                       firstCardAssigned = true;
@@ -324,17 +357,19 @@ class _DiscoverPageState extends State<DiscoverPage> {
                   ),
                 ),
               ],
-              const Padding(
-                padding: EdgeInsets.fromLTRB(16, 16, 16, 0),
-                child: Text(
-                  'Platform sıralamaları yalnızca doğrulanmış ve lisanslı bir '
-                  'kaynak bağlandığında gösterilir. Sağlayıcı içeriği hiçbir '
-                  'platforma atfedilmez.',
+              if (!hasServer) ...[
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 16, 16, 0),
+                  child: Text(
+                    'Platform sıralamaları yalnızca doğrulanmış ve lisanslı bir '
+                    'kaynak bağlandığında gösterilir. Sağlayıcı içeriği hiçbir '
+                    'platforma atfedilmez.',
+                  ),
                 ),
-              ),
-              for (final platform in discoverTurkeyPlatforms) ...[
-                CinemaSectionTitle(platform),
-                _row(platform),
+                for (final platform in discoverTurkeyPlatforms) ...[
+                  CinemaSectionTitle(platform),
+                  _row(platform),
+                ],
               ],
             ],
           ),
@@ -344,8 +379,6 @@ class _DiscoverPageState extends State<DiscoverPage> {
   }
 
   Widget _row(String platform) {
-    // No verified region/platform/ranking integration exists yet. Adding one
-    // must separately prove region, platform and rank, and cap rows at 10.
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Card(

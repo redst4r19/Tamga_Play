@@ -83,7 +83,10 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
   String? _media3SubtitleBridgeError;
   List<SubtitleCue> _media3SubtitleCues = const [];
   String? _media3SubtitleName;
-  bool _media3SubtitlesEnabled = true, _modalActive = false;
+  bool _media3SubtitlesEnabled = true,
+      _modalActive = false,
+      _media3TracksRefreshedAfterPlay = false,
+      _popping = false;
   bool _mpvInitialized = false, _fallbackInProgress = false;
   String? errorMessage;
   late int index = widget.index;
@@ -142,8 +145,15 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
           : _usingMedia3
               ? (_media3?.value.duration ?? Duration.zero)
               : ps.player.state.duration;
-  Duration get _seekDuration =>
-      _usingMedia3 ? (_media3SeekableDuration ?? Duration.zero) : _duration;
+  Duration get _seekDuration {
+    if (!_usingMedia3) return _duration;
+    if (_media3SeekableDuration != null && _media3SeekableDuration! > Duration.zero) {
+      return _media3SeekableDuration!;
+    }
+    final fallback = _media3?.value.duration ?? Duration.zero;
+    if (!entry.live && fallback > Duration.zero) return fallback;
+    return Duration.zero;
+  }
   double get _volume =>
       !_engineChosen
           ? 100
@@ -253,8 +263,10 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
     _media3SubtitleTracks = const [];
     _selectedMedia3SubtitleTrackId = null;
     _media3SubtitleBridgeError = null;
+    _media3TracksRefreshedAfterPlay = false;
     _media3SubtitleName = null;
     _media3SubtitlesEnabled = true;
+    _media3TracksRefreshedAfterPlay = false;
     if (entry.item != null) repo.addHistory(entry.item!, epTitle: entry.epTitle);
     if (mounted) setState(() {});
     if (_usingMedia3) {
@@ -283,7 +295,11 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
         if (!e.httpHeaders.keys.any((key) => key.toLowerCase() == 'user-agent'))
           'User-Agent': kUserAgent,
       },
-      viewType: media3.VideoViewType.textureView,
+      // Android TV (özellikle TCL donanım çözücüsü) TextureView/SurfaceProducer üzerinde
+      // 1080p alt yeşil şerit üretebildiğinden TV'de doğrudan SurfaceView (platformView) kullanılır.
+      viewType: _androidTv
+          ? media3.VideoViewType.platformView
+          : media3.VideoViewType.textureView,
     );
     _media3 = controller;
     await controller.initialize();
@@ -345,6 +361,24 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
       if (_hasNext) _go(index + 1);
     }
     if (value.position > Duration.zero) _onPosition(value.position);
+    if (!entry.live && _media3SeekableDuration == null && value.duration > Duration.zero) {
+      setState(() {});
+      unawaited(_refreshSeekableDuration(controller));
+    }
+    if (Platform.isAndroid && value.isPlaying && !_media3TracksRefreshedAfterPlay) {
+      _media3TracksRefreshedAfterPlay = true;
+      Future<void>.delayed(const Duration(milliseconds: 1500), () {
+        if (!mounted || !identical(_media3, controller)) return;
+        unawaited(_refreshMedia3SubtitleTracks(controller));
+        if (controller.isAudioTrackSupportAvailable()) {
+          unawaited(controller.getAudioTracks().then((tracks) {
+            if (mounted && identical(_media3, controller)) {
+              setState(() => _media3AudioTracks = tracks);
+            }
+          }).catchError((Object _) {}));
+        }
+      });
+    }
     if (buffering != value.isBuffering) {
       setState(() => buffering = value.isBuffering);
     }
@@ -386,6 +420,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
     _media3NativeSubtitleCues = const [];
     _selectedMedia3SubtitleTrackId = null;
     _media3SubtitleBridgeError = null;
+    _media3TracksRefreshedAfterPlay = false;
     if (controller != null) {
       controller.removeListener(_onMedia3Changed);
       await controller.dispose();
@@ -580,7 +615,12 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
               isCurrent: isCurrent,
               onTarget: _setPendingSeekTarget,
               onFailed: _revertPendingSeekTarget,
-              refreshDuration: () => _refreshSeekableDuration(controller),
+              refreshDuration: () async {
+                final probed = await _refreshSeekableDuration(controller);
+                if (probed != null && probed > Duration.zero) return probed;
+                final fallback = _seekDuration;
+                return fallback > Duration.zero ? fallback : null;
+              },
             );
           } catch (e) {
             // Pending target was already reverted by onFailed.
@@ -941,7 +981,8 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
       }
       if (controls) {
         _dismissControls();
-      } else {
+      } else if (!_popping) {
+        _popping = true;
         Navigator.maybePop(context);
       }
       return KeyEventResult.handled;
@@ -1214,8 +1255,33 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
                     left: 0,
                     right: 0,
                     top: 0,
-                    child: IgnorePointer(
-                      child: _topHeaderOverlay(),
+                    child: _topHeaderOverlay(),
+                  ),
+                if (!controls && _engineChosen && !_androidTv)
+                  Positioned(
+                    left: 10,
+                    top: 10,
+                    child: SafeArea(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: TamgaUiTokens.glassSurface,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: TamgaUiTokens.tealBright.withValues(alpha: .35),
+                          ),
+                        ),
+                        child: IconButton(
+                          key: const Key('player-floating-back'),
+                          tooltip: 'Geri',
+                          icon: const Icon(Icons.arrow_back, color: Colors.white, size: 22),
+                          onPressed: () {
+                            if (!_popping) {
+                              _popping = true;
+                              Navigator.of(context).maybePop();
+                            }
+                          },
+                        ),
+                      ),
                     ),
                   ),
                 if (controls && _engineChosen && _showInfoDrawer)
@@ -1444,6 +1510,11 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
   Future<void> _showSubtitleStudio() async {
     _hide.cancel();
     _modalActive = true;
+    final controller = _media3;
+    if (Platform.isAndroid && controller != null) {
+      await _refreshMedia3SubtitleTracks(controller);
+      if (!mounted) return;
+    }
     final names = media3SubtitleTrackDisplayNames(_media3SubtitleTracks);
     final choice = await showDialog<String>(
       context: context,
@@ -1600,7 +1671,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
     final title = entry.epTitle != null ? '${entry.title} — ${entry.epTitle}' : entry.title;
     final rating = entry.item?.rating ?? 0;
     return Container(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
+      padding: const EdgeInsets.fromLTRB(8, 8, 12, 20),
       decoration: const BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topCenter,
@@ -1613,21 +1684,33 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
+            IconButton(
+              key: const Key('player-top-back'),
+              visualDensity: VisualDensity.compact,
+              tooltip: 'Geri',
+              icon: const Icon(Icons.arrow_back, color: Colors.white),
+              onPressed: () {
+                if (!_popping) {
+                  _popping = true;
+                  Navigator.of(context).maybePop();
+                }
+              },
+            ),
             ClipRRect(
               borderRadius: BorderRadius.circular(6),
               child: Image.asset(
                 'assets/tamga_brand.jpg',
-                width: 26,
-                height: 26,
+                width: 24,
+                height: 24,
                 fit: BoxFit.cover,
                 errorBuilder: (_, __, ___) => const Icon(
                   Icons.play_circle_fill,
-                  size: 24,
+                  size: 22,
                   color: TamgaUiTokens.tealBright,
                 ),
               ),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: 8),
             Expanded(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -1909,7 +1992,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
                 icon: Icons.replay_10,
                 duration: _seekDuration,
                 controller: _usingMedia3 ? _media3 : null,
-                canSeek: _usingMedia3 ? _media3SeekableDuration != null : null,
+                canSeek: _usingMedia3 ? _seekDuration > Duration.zero : null,
                 onPressed: () => _seekBy(const Duration(seconds: -10)),
               ),
             if (!entry.live)
@@ -1965,7 +2048,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
                 icon: Icons.forward_10,
                 duration: _seekDuration,
                 controller: _usingMedia3 ? _media3 : null,
-                canSeek: _usingMedia3 ? _media3SeekableDuration != null : null,
+                canSeek: _usingMedia3 ? _seekDuration > Duration.zero : null,
                 onPressed: () => _seekBy(const Duration(seconds: 10)),
               ),
             if (entry.live &&
@@ -2205,8 +2288,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
     if (_usingMedia3 && controller != null) {
       return ValueListenableBuilder<media3.VideoPlayerValue>(
         valueListenable: controller,
-        builder: (context, value, _) =>
-            build(value.position, _media3SeekableDuration ?? Duration.zero),
+        builder: (context, value, _) => build(value.position, _seekDuration),
       );
     }
     if (_usingMedia3) return build(Duration.zero, Duration.zero);

@@ -470,10 +470,19 @@ constructor(
   private companion object {
     fun isRenderableTextSubtitle(mimeType: String): Boolean {
       val normalized = mimeType.lowercase()
+      if (normalized.contains("pgs") ||
+          normalized.contains("dvbsubs") ||
+          normalized.contains("vobsub")) {
+        return false
+      }
       return normalized.startsWith("text/") ||
           normalized.contains("vtt") ||
           normalized.contains("ttml") ||
           normalized.contains("subrip") ||
+          normalized.contains("srt") ||
+          normalized.contains("ssa") ||
+          normalized.contains("ass") ||
+          normalized.contains("substation") ||
           normalized.contains("tx3g") ||
           normalized.contains("cea-608") ||
           normalized.contains("cea-708")

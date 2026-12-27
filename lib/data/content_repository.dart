@@ -539,107 +539,281 @@ class ContentRepo {
     return (pos: r.first['position_ms'] as int, dur: r.first['duration_ms'] as int);
   }
 
-  // ───────────────────────── Tamga Discover koleksiyonları ─────────────────────────
+  // ───────────────────────── Tamga Discover koleksiyonları (indeksli, hızlı) ─────────────────────────
 
-  static const _seriesRepresentativeSql =
-      "(i.section != 'series' OR i.series_key IS NULL OR i.id=(SELECT MIN(j.id) FROM items j "
-      "WHERE j.server_id=i.server_id AND j.section='series' AND j.category_id=i.category_id AND j.series_key=i.series_key))";
-
-  List<MediaItem> discoverContinueWatching(int serverId, {int limit = 15}) {
-    final movies = page(ListSpec(serverId, Section.movie, ListKind.continueWatching), 0, limit);
-    final series = page(ListSpec(serverId, Section.series, ListKind.continueWatching), 0, limit);
-    final combined = <MediaItem>[...movies, ...series];
-    combined.sort((a, b) => b.id.compareTo(a.id));
-    return combined.length > limit ? combined.sublist(0, limit) : combined;
+  List<MediaItem> _dedupeSeriesRows(Iterable<Row> rows, int limit) {
+    final out = <MediaItem>[];
+    final seenSeries = <String>{};
+    final seenItems = <int>{};
+    for (final r in rows) {
+      final item = MediaItem.fromRow(r);
+      if (!seenItems.add(item.id)) continue;
+      if (item.section == Section.series) {
+        final sKey = r['series_key'] as String?;
+        if (sKey != null && sKey.isNotEmpty) {
+          if (!seenSeries.add('${item.categoryId}|$sKey')) continue;
+        }
+      }
+      out.add(item);
+      if (out.length >= limit) break;
+    }
+    return out;
   }
 
-  List<({MediaItem item, NextEpisode? next})> discoverUnfinishedSeries(int serverId, {int limit = 15}) {
-    final series = page(ListSpec(serverId, Section.series, ListKind.continueWatching), 0, limit);
-    return [for (final item in series) (item: item, next: nextEpisode(item))];
+  MediaItem? _representativeSeriesItem(int serverId, int categoryId, String seriesKey) {
+    final rows = db.select(
+      "SELECT * FROM items WHERE server_id=? AND section='series' "
+      'AND category_id=? AND series_key=? ORDER BY id LIMIT 1',
+      [serverId, categoryId, seriesKey],
+    );
+    return rows.isEmpty ? null : MediaItem.fromRow(rows.first);
+  }
+
+  List<MediaItem> discoverContinueWatching(int serverId, {int limit = 15}) {
+    final pid = activeProfileId;
+    final vis = _categoryVisibilitySql('c');
+    final out = <MediaItem>[];
+    final seenIds = <int>{};
+    final seenSeries = <String>{};
+
+    void addIfVisible(Row r) {
+      final item = MediaItem.fromRow(r);
+      if (item.section == Section.series) {
+        final sKey = r['series_key'] as String?;
+        if (sKey != null && sKey.isNotEmpty) {
+          if (!seenSeries.add('${item.categoryId}|$sKey')) return;
+          final rep = _representativeSeriesItem(item.serverId, item.categoryId, sKey);
+          if (rep != null && seenIds.add(rep.id)) {
+            out.add(rep);
+            return;
+          }
+        }
+      }
+      if (seenIds.add(item.id)) out.add(item);
+    }
+
+    // 1. Progress tablosu küçük kullanıcı tablosudur: doğrudan indeksli arama yapar.
+    final progRows = db.select(
+      'SELECT key FROM progress WHERE profile_id=? AND key LIKE ? '
+      'AND position_ms>30000 AND duration_ms>0 AND position_ms<duration_ms*0.95 '
+      'ORDER BY updated DESC LIMIT ?',
+      [pid, '$serverId|%', limit * 3],
+    );
+    for (final pr in progRows) {
+      final parts = (pr['key'] as String).split('|');
+      if (parts.length < 3) continue;
+      final sectionName = parts[1];
+      if (sectionName != 'movie' && sectionName != 'series') continue;
+      final extId = parts[2];
+      final items = db.select(
+        'SELECT i.* FROM items i JOIN v_categories c ON c.id=i.category_id AND $vis '
+        'WHERE i.server_id=? AND i.section=? AND i.ext_id=? LIMIT 1',
+        [serverId, sectionName, extId],
+      );
+      if (items.isNotEmpty) addIfVisible(items.first);
+      if (out.length >= limit) return out;
+    }
+
+    // 2. İzlenmiş bölümü olup sıradaki bölümü bekleyen diziler.
+    for (final entry in discoverUnfinishedSeries(serverId, limit: limit)) {
+      if (seenIds.add(entry.item.id)) out.add(entry.item);
+      if (out.length >= limit) break;
+    }
+    return out;
+  }
+
+  List<({MediaItem item, NextEpisode? next})> discoverUnfinishedSeries(
+    int serverId, {
+    int limit = 15,
+  }) {
+    final pid = activeProfileId;
+    final vis = _categoryVisibilitySql('c');
+    final out = <({MediaItem item, NextEpisode? next})>[];
+    final seenSeries = <String>{};
+    final seenIds = <int>{};
+
+    // Önce izlenen bölüm kaydı bulunan dizilerden kontrol et (küçük tablo).
+    final watchedKeys = db.select(
+      'SELECT series_key, MAX(watched_ts) AS ts FROM watched_episodes '
+      'WHERE profile_id=? AND server_id=? GROUP BY series_key ORDER BY ts DESC LIMIT ?',
+      [pid, serverId, limit * 2],
+    );
+    for (final wk in watchedKeys) {
+      final key = wk['series_key'] as String;
+      final rows = db.select(
+        'SELECT i.* FROM items i JOIN v_categories c ON c.id=i.category_id AND $vis '
+        "WHERE i.server_id=? AND i.section='series' AND i.series_key=? ORDER BY i.id LIMIT 1",
+        [serverId, key],
+      );
+      if (rows.isEmpty) continue;
+      final item = MediaItem.fromRow(rows.first);
+      final next = nextEpisode(item);
+      if (next != null && seenSeries.add('${item.categoryId}|$key') && seenIds.add(item.id)) {
+        out.add((item: item, next: next));
+        if (out.length >= limit) return out;
+      }
+    }
+
+    // Yarıda kalmış dizi ilerlemelerini ekle.
+    final progRows = db.select(
+      'SELECT key FROM progress WHERE profile_id=? AND key LIKE ? '
+      'AND position_ms>30000 AND duration_ms>0 AND position_ms<duration_ms*0.95 '
+      'ORDER BY updated DESC LIMIT ?',
+      [pid, '$serverId|series|%', limit * 2],
+    );
+    for (final pr in progRows) {
+      final parts = (pr['key'] as String).split('|');
+      if (parts.length < 3) continue;
+      final rows = db.select(
+        'SELECT i.* FROM items i JOIN v_categories c ON c.id=i.category_id AND $vis '
+        "WHERE i.server_id=? AND i.section='series' AND i.ext_id=? LIMIT 1",
+        [serverId, parts[2]],
+      );
+      if (rows.isEmpty) continue;
+      final r = rows.first;
+      final sKey = r['series_key'] as String?;
+      var item = MediaItem.fromRow(r);
+      if (sKey != null && sKey.isNotEmpty) {
+        if (!seenSeries.add('${item.categoryId}|$sKey')) continue;
+        item = _representativeSeriesItem(item.serverId, item.categoryId, sKey) ?? item;
+      }
+      if (seenIds.add(item.id)) {
+        out.add((item: item, next: nextEpisode(item)));
+        if (out.length >= limit) break;
+      }
+    }
+    return out;
   }
 
   List<MediaItem> discoverNewEpisodes(int serverId, {int limit = 15}) {
     final pid = activeProfileId;
     final vis = _categoryVisibilitySql('c');
-    return db
-        .select(
-          'SELECT i.* FROM items i '
-          'JOIN v_categories c ON c.id=i.category_id AND $vis '
-          "WHERE i.server_id=? AND i.section='series' AND $_seriesRepresentativeSql "
-          'ORDER BY '
-          '(EXISTS(SELECT 1 FROM favorites f WHERE f.profile_id=? AND f.server_id=i.server_id '
-          "AND f.section='series' AND f.ext_id=i.ext_id) "
-          'OR EXISTS(SELECT 1 FROM watched_episodes we WHERE we.profile_id=? AND we.server_id=i.server_id '
-          'AND i.series_key IS NOT NULL AND we.series_key=i.series_key)) DESC, '
-          'COALESCE((SELECT MAX(e.added_ts) FROM items e WHERE e.server_id=i.server_id '
-          "AND e.section='series' AND e.category_id=i.category_id AND e.series_key=i.series_key), i.added_ts) DESC, "
-          'i.id DESC LIMIT ?',
-          [serverId, pid, pid, limit],
-        )
-        .map(MediaItem.fromRow)
-        .toList();
+    final favExtIds = {
+      for (final r in db.select(
+        "SELECT ext_id FROM favorites WHERE profile_id=? AND server_id=? AND section='series'",
+        [pid, serverId],
+      ))
+        r['ext_id'] as String,
+    };
+    final watchedKeys = {
+      for (final r in db.select(
+        'SELECT DISTINCT series_key FROM watched_episodes WHERE profile_id=? AND server_id=?',
+        [pid, serverId],
+      ))
+        r['series_key'] as String,
+    };
+    final rows = db.select(
+      'SELECT i.* FROM items i JOIN v_categories c ON c.id=i.category_id AND $vis '
+      "WHERE i.server_id=? AND i.section='series' "
+      'ORDER BY i.added_ts DESC, i.id DESC LIMIT ?',
+      [serverId, limit * 8],
+    );
+    final prioritized = <Row>[];
+    final rest = <Row>[];
+    for (final r in rows) {
+      final extId = r['ext_id'] as String;
+      final sKey = r['series_key'] as String?;
+      if (favExtIds.contains(extId) || (sKey != null && watchedKeys.contains(sKey))) {
+        prioritized.add(r);
+      } else {
+        rest.add(r);
+      }
+    }
+    return _dedupeSeriesRows([...prioritized, ...rest], limit);
   }
 
   List<MediaItem> discoverRecentlyAdded(int serverId, {int limit = 20}) {
     final vis = _categoryVisibilitySql('c');
-    return db
-        .select(
-          'SELECT i.* FROM items i '
-          'JOIN v_categories c ON c.id=i.category_id AND $vis '
-          "WHERE i.server_id=? AND i.section IN ('movie','series') AND $_seriesRepresentativeSql "
-          'ORDER BY i.added_ts DESC, i.id DESC LIMIT ?',
-          [serverId, limit],
-        )
-        .map(MediaItem.fromRow)
-        .toList();
+    final movies = db.select(
+      'SELECT i.* FROM items i JOIN v_categories c ON c.id=i.category_id AND $vis '
+      "WHERE i.server_id=? AND i.section='movie' "
+      'ORDER BY i.added_ts DESC, i.id DESC LIMIT ?',
+      [serverId, limit * 2],
+    );
+    final series = db.select(
+      'SELECT i.* FROM items i JOIN v_categories c ON c.id=i.category_id AND $vis '
+      "WHERE i.server_id=? AND i.section='series' "
+      'ORDER BY i.added_ts DESC, i.id DESC LIMIT ?',
+      [serverId, limit * 6],
+    );
+    final combined = <Row>[...movies, ...series]
+      ..sort((a, b) {
+        final cmp = (b['added_ts'] as int).compareTo(a['added_ts'] as int);
+        return cmp != 0 ? cmp : (b['id'] as int).compareTo(a['id'] as int);
+      });
+    return _dedupeSeriesRows(combined, limit);
   }
 
   List<MediaItem> discoverTamgaTrends(int serverId, {int limit = 20}) {
     final vis = _categoryVisibilitySql('c');
-    return db
-        .select(
-          'SELECT i.* FROM items i '
-          'JOIN v_categories c ON c.id=i.category_id AND $vis '
-          "WHERE i.server_id=? AND i.section IN ('movie','series') AND $_seriesRepresentativeSql "
-          'ORDER BY i.play_count DESC, i.rating DESC, i.id DESC LIMIT ?',
-          [serverId, limit],
-        )
-        .map(MediaItem.fromRow)
-        .toList();
+    final movies = db.select(
+      'SELECT i.* FROM items i JOIN v_categories c ON c.id=i.category_id AND $vis '
+      "WHERE i.server_id=? AND i.section='movie' "
+      'ORDER BY i.play_count DESC, i.rating DESC, i.added_ts DESC, i.id DESC LIMIT ?',
+      [serverId, limit * 2],
+    );
+    final series = db.select(
+      'SELECT i.* FROM items i JOIN v_categories c ON c.id=i.category_id AND $vis '
+      "WHERE i.server_id=? AND i.section='series' "
+      'ORDER BY i.play_count DESC, i.rating DESC, i.added_ts DESC, i.id DESC LIMIT ?',
+      [serverId, limit * 6],
+    );
+    final combined = <Row>[...movies, ...series]
+      ..sort((a, b) {
+        final playCmp = (b['play_count'] as int).compareTo(a['play_count'] as int);
+        if (playCmp != 0) return playCmp;
+        final ratingCmp =
+            (b['rating'] as num).toDouble().compareTo((a['rating'] as num).toDouble());
+        if (ratingCmp != 0) return ratingCmp;
+        return (b['id'] as int).compareTo(a['id'] as int);
+      });
+    return _dedupeSeriesRows(combined, limit);
   }
 
   List<MediaItem> discoverFavorites(int serverId, {int limit = 20}) {
     final vis = _categoryVisibilitySql('c');
-    return db
-        .select(
-          'SELECT i.* FROM favorites f '
-          'JOIN items i ON i.server_id=f.server_id AND i.section=f.section AND i.ext_id=f.ext_id '
-          'JOIN v_categories c ON c.id=i.category_id AND $vis '
-          "WHERE f.profile_id=? AND f.server_id=? AND f.section IN ('movie','series') AND $_seriesRepresentativeSql "
-          'ORDER BY f.added_ts DESC LIMIT ?',
-          [activeProfileId, serverId, limit],
-        )
-        .map(MediaItem.fromRow)
-        .toList();
+    final rows = db.select(
+      'SELECT i.* FROM favorites f '
+      'JOIN items i ON i.server_id=f.server_id AND i.section=f.section AND i.ext_id=f.ext_id '
+      'JOIN v_categories c ON c.id=i.category_id AND $vis '
+      "WHERE f.profile_id=? AND f.server_id=? AND f.section IN ('movie','series') "
+      'ORDER BY f.added_ts DESC LIMIT ?',
+      [activeProfileId, serverId, limit * 4],
+    );
+    return _dedupeSeriesRows(rows, limit);
   }
 
   List<MediaItem> discoverUnwatchedMovies(int serverId, {int limit = 20}) {
     final pid = activeProfileId;
     final vis = _categoryVisibilitySql('c');
-    return db
-        .select(
-          'SELECT i.* FROM items i '
-          'JOIN v_categories c ON c.id=i.category_id AND $vis '
-          "WHERE i.server_id=? AND i.section='movie' "
-          'AND NOT EXISTS(SELECT 1 FROM history h WHERE h.profile_id=? AND h.server_id=i.server_id '
-          "AND h.section='movie' AND h.ext_id=i.ext_id) "
-          'AND NOT EXISTS(SELECT 1 FROM progress p WHERE p.profile_id=? '
-          "AND p.key=(CAST(i.server_id AS TEXT) || '|movie|' || i.ext_id) AND p.position_ms>30000) "
-          'ORDER BY i.rating DESC, i.added_ts DESC, i.id DESC LIMIT ?',
-          [serverId, pid, pid, limit],
-        )
-        .map(MediaItem.fromRow)
-        .toList();
+    final watchedIds = {
+      for (final r in db.select(
+        "SELECT ext_id FROM history WHERE profile_id=? AND server_id=? AND section='movie'",
+        [pid, serverId],
+      ))
+        r['ext_id'] as String,
+    };
+    for (final r in db.select(
+      'SELECT key FROM progress WHERE profile_id=? AND key LIKE ? AND position_ms>30000',
+      [pid, '$serverId|movie|%'],
+    )) {
+      final parts = (r['key'] as String).split('|');
+      if (parts.length >= 3) watchedIds.add(parts[2]);
+    }
+    final rows = db.select(
+      'SELECT i.* FROM items i JOIN v_categories c ON c.id=i.category_id AND $vis '
+      "WHERE i.server_id=? AND i.section='movie' "
+      'ORDER BY i.rating DESC, i.added_ts DESC, i.id DESC LIMIT ?',
+      [serverId, limit * 3],
+    );
+    final out = <MediaItem>[];
+    for (final r in rows) {
+      final item = MediaItem.fromRow(r);
+      if (watchedIds.contains(item.extId)) continue;
+      out.add(item);
+      if (out.length >= limit) break;
+    }
+    return out;
   }
 
   // ───────────────────────── Arama ─────────────────────────

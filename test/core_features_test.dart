@@ -2227,7 +2227,7 @@ not a cue
 
     final upgraded = AppDb.openAt(path);
     try {
-      expect(upgraded.select('PRAGMA user_version').single.columnAt(0), 5);
+      expect(upgraded.select('PRAGMA user_version').single.columnAt(0), 6);
       expect(upgraded.select('SELECT name FROM items WHERE id=1').single['name'], 'Film');
       expect(
         upgraded.select('PRAGMA table_info(items)').map((row) => row['name']),

@@ -85,6 +85,28 @@ class AppDb {
         rethrow;
       }
     }
+    if (v < 6) {
+      db.execute('BEGIN');
+      try {
+        if (_tableExists(db, 'items') && _hasColumn(db, 'items', 'play_count')) {
+          db.execute(
+            'CREATE INDEX IF NOT EXISTS ix_items_discover '
+            'ON items(server_id, section, play_count DESC, rating DESC, added_ts DESC)',
+          );
+        }
+        if (_tableExists(db, 'items') && _hasColumn(db, 'items', 'series_key')) {
+          db.execute(
+            'CREATE INDEX IF NOT EXISTS ix_items_series_key '
+            'ON items(server_id, section, series_key, id)',
+          );
+        }
+        db.execute('PRAGMA user_version=6');
+        db.execute('COMMIT');
+      } catch (_) {
+        db.execute('ROLLBACK');
+        rethrow;
+      }
+    }
     final rows = db.select("SELECT id,name FROM items WHERE section='series' AND series_key IS NULL AND stream_url IS NOT NULL");
     final stmt = db.prepare('UPDATE items SET series_key=?,season_no=?,episode_no=? WHERE id=?');
     try {

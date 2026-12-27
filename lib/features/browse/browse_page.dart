@@ -17,6 +17,7 @@ import '../../core/util/back_key_latch.dart';
 import '../../core/util/live_preview.dart';
 import '../../core/util/browse_initial_selection.dart';
 import '../../core/util/series.dart';
+import '../../core/util/text.dart';
 import '../../data/content_repository.dart';
 import '../../data/net.dart';
 import '../../data/paged_source.dart';
@@ -160,23 +161,51 @@ class _State extends ConsumerState<BrowsePage> {
     return out;
   }
 
+  int _findInitialCategoryIndex() {
+    final requested = widget.initialListKind == null
+        ? -1
+        : rail.indexWhere((e) => e.spec.kind == widget.initialListKind);
+    final last = prefs.read(_lastCategoryKey);
+    final remembered = rail.indexWhere(
+      (e) =>
+          e.cat?.extId == last &&
+          e.spec.kind == ListKind.category &&
+          !(e.cat?.locked ?? false),
+    );
+    // Önce varsa TR kodlu ilk kilitsiz kategori, yoksa ilk kilitsiz gerçek kategori.
+    final firstTr = rail.indexWhere(
+      (e) =>
+          e.cat != null &&
+          !e.cat!.locked &&
+          e.spec.kind == ListKind.category &&
+          (e.cat!.isTr || looksTurkish(e.cat!.name)),
+    );
+    final firstUnlocked = rail.indexWhere(
+      (e) =>
+          e.cat != null &&
+          !e.cat!.locked &&
+          e.spec.kind == ListKind.category,
+    );
+    return browseInitialSelection(
+      requested: requested,
+      remembered: remembered,
+      firstAvailable: firstTr >= 0 ? firstTr : firstUnlocked,
+    );
+  }
+
   void _reload({bool first = false}) {
     rail = _buildRail();
     if (first) {
-      final requested = widget.initialListKind == null
-          ? -1
-          : rail.indexWhere((e) => e.spec.kind == widget.initialListKind);
-      // İlk açılışta kilitsiz ilk gerçek kategoriyi seç (TR kategorileri en başta gelir).
-      final i = rail.indexWhere((e) => e.cat != null && !e.cat!.locked);
-      final last = prefs.read(_lastCategoryKey);
-      final remembered = rail.indexWhere((e) => e.cat?.extId == last && !(e.cat?.locked ?? false));
-      sel = browseInitialSelection(
-        requested: requested,
-        remembered: remembered,
-        firstAvailable: i,
-      );
+      sel = _findInitialCategoryIndex();
     } else {
       sel = math.min(sel, rail.length - 1);
+      // Eğer başlangıçta kategoriler boş olduğu için Favoriler'de kaldıysa
+      // ve artık gerçek kategoriler geldiyse doğrudan ilk kategoriye geç.
+      if (widget.initialListKind == null &&
+          rail[sel].spec.kind == ListKind.favorites) {
+        final better = _findInitialCategoryIndex();
+        if (better != sel && rail[better].cat != null) sel = better;
+      }
     }
     src = PagedSource(repo, rail[sel].spec);
     _loadFocusMemory();
@@ -205,6 +234,10 @@ class _State extends ConsumerState<BrowsePage> {
     if (_selectionMode || picked.isNotEmpty) {
       _toggle(it);
       return;
+    }
+    final activeCat = rail[sel].cat;
+    if (activeCat != null && !activeCat.locked) {
+      prefs.write(_lastCategoryKey, activeCat.extId);
     }
     if (_isList) {
       if (section == Section.live && Platform.isAndroid) {
@@ -950,15 +983,17 @@ class _State extends ConsumerState<BrowsePage> {
   }
 
   Widget _railView({required bool inDrawer}) => ListView.builder(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
         itemCount: rail.length,
         itemBuilder: (c, i) {
           final e = rail[i];
-          return ListTile(
-            dense: true,
+          return _CategoryRailTile(
+            key: ValueKey('rail-${e.spec.kind.name}-${e.cat?.id ?? i}'),
+            label: e.label,
             selected: i == sel,
-            leading: e.cat != null ? CategoryIcon(e.cat!) : Icon(e.icon),
-            title: Text(e.label, maxLines: 1, overflow: TextOverflow.ellipsis),
-            trailing: (e.cat?.locked ?? false) ? const Icon(Icons.lock_outline, size: 16) : null,
+            autofocus: !inDrawer && i == sel && _rememberedFocusExtId == null,
+            leading: e.cat != null ? CategoryIcon(e.cat!) : Icon(e.icon, size: 22),
+            locked: e.cat?.locked ?? false,
             onTap: () {
               if (inDrawer) Navigator.pop(context);
               _select(i);
@@ -1262,5 +1297,145 @@ class _State extends ConsumerState<BrowsePage> {
     if (controller != null) unawaited(controller.dispose());
     _contentScroll.dispose();
     super.dispose();
+  }
+}
+
+/// TV kumandasında 3 metreden net görülen kehribar odak çerçeveli kategori satırı.
+class _CategoryRailTile extends StatefulWidget {
+  const _CategoryRailTile({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.leading,
+    required this.locked,
+    required this.onTap,
+    this.autofocus = false,
+  });
+
+  final String label;
+  final bool selected;
+  final Widget leading;
+  final bool locked;
+  final VoidCallback onTap;
+  final bool autofocus;
+
+  @override
+  State<_CategoryRailTile> createState() => _CategoryRailTileState();
+}
+
+class _CategoryRailTileState extends State<_CategoryRailTile> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    final duration = reduceMotion ? Duration.zero : TamgaUiTokens.focusAnimation;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: AnimatedContainer(
+        duration: duration,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(10),
+          color: _focused
+              ? TamgaUiTokens.focusAmber.withValues(alpha: .24)
+              : widget.selected
+                  ? TamgaUiTokens.tealBright.withValues(alpha: .16)
+                  : Colors.transparent,
+          border: Border.all(
+            color: _focused
+                ? TamgaUiTokens.focusAmber
+                : widget.selected
+                    ? TamgaUiTokens.tealBright.withValues(alpha: .55)
+                    : Colors.transparent,
+            width: _focused ? 2.6 : 1.2,
+          ),
+          boxShadow: _focused
+              ? [
+                  BoxShadow(
+                    color: TamgaUiTokens.focusAmber.withValues(alpha: .35),
+                    blurRadius: 12,
+                  ),
+                ]
+              : null,
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            autofocus: widget.autofocus,
+            borderRadius: BorderRadius.circular(10),
+            onFocusChange: (focused) {
+              if (mounted) {
+                setState(() => _focused = focused);
+                if (focused) {
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted) {
+                      unawaited(Scrollable.ensureVisible(
+                        context,
+                        alignment: 0.4,
+                        duration: reduceMotion ? Duration.zero : TamgaUiTokens.focusScroll,
+                      ));
+                    }
+                  });
+                }
+              }
+            },
+            onTap: widget.onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+              child: Row(
+                children: [
+                  Container(
+                    width: 3,
+                    height: 18,
+                    margin: const EdgeInsets.only(right: 8),
+                    decoration: BoxDecoration(
+                      color: _focused
+                          ? TamgaUiTokens.focusAmber
+                          : widget.selected
+                              ? TamgaUiTokens.tealBright
+                              : Colors.transparent,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                  IconTheme(
+                    data: IconThemeData(
+                      size: 20,
+                      color: _focused
+                          ? TamgaUiTokens.focusAmber
+                          : widget.selected
+                              ? TamgaUiTokens.tealBright
+                              : TamgaUiTokens.textSecondary,
+                    ),
+                    child: widget.leading,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      widget.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: (_focused || widget.selected)
+                            ? FontWeight.w800
+                            : FontWeight.w500,
+                        color: (_focused || widget.selected)
+                            ? TamgaUiTokens.textPrimary
+                            : TamgaUiTokens.textSecondary,
+                      ),
+                    ),
+                  ),
+                  if (widget.locked)
+                    const Padding(
+                      padding: EdgeInsets.only(left: 4),
+                      child: Icon(Icons.lock_outline, size: 15),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }

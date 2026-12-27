@@ -16,6 +16,7 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.extractor.DefaultExtractorsFactory
 
 internal class HttpVideoAsset(
     assetUrl: String?,
@@ -52,6 +53,7 @@ internal class HttpVideoAsset(
    * @param initialFactory initial factory, to be configured.
    * @return configured factory, or `null` if not needed for this asset type.
    */
+  @OptIn(UnstableApi::class)
   @VisibleForTesting
   fun getMediaSourceFactory(
       context: Context,
@@ -60,7 +62,12 @@ internal class HttpVideoAsset(
     unstableUpdateDataSourceFactory(initialFactory, httpHeaders, userAgent)
     val dataSourceFactory: DataSource.Factory =
         DefaultDataSource.Factory(context, initialFactory).setTransferListener(transferListener())
-    return DefaultMediaSourceFactory(context).setDataSourceFactory(dataSourceFactory)
+    val extractorsFactory =
+        DefaultExtractorsFactory()
+            .setConstantBitrateSeekingEnabled(true)
+            .setConstantBitrateSeekingAlwaysEnabled(true)
+    return DefaultMediaSourceFactory(context, extractorsFactory)
+        .setDataSourceFactory(dataSourceFactory)
   }
 
   // Counts bytes as they arrive on this player's own connection, so long single loads are measured

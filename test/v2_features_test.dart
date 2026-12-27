@@ -16,7 +16,10 @@ import 'package:iptv_player/data/content_repository.dart';
 import 'package:iptv_player/features/common/cinema.dart';
 import 'package:iptv_player/features/common/widgets.dart';
 import 'package:iptv_player/features/discover/discover_page.dart';
+import 'package:iptv_player/features/browse/browse_page.dart';
 import 'package:iptv_player/features/settings/backup_service.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:iptv_player/core/providers.dart';
 import 'package:sqlite3/sqlite3.dart' show sqlite3;
 
 void main() {
@@ -77,7 +80,7 @@ void main() {
 
     final upgraded = AppDb.openAt(path);
     try {
-      expect(upgraded.select('PRAGMA user_version').single.columnAt(0), 5);
+      expect(upgraded.select('PRAGMA user_version').single.columnAt(0), 6);
       final repo = ContentRepo(upgraded);
       expect(repo.activeProfileId, 1);
       expect(repo.activeProfile().name, 'Ana Profil');
@@ -517,5 +520,40 @@ void main() {
       matching: find.byType(AnimatedContainer),
     ));
     expect(tileContainer.duration, Duration.zero);
+  });
+
+  testWidgets('BrowsePage opens on TR category instead of empty Favoriler by default',
+      (tester) async {
+    final db = AppDb.openAt(':memory:');
+    addTearDown(db.dispose);
+    final repo = ContentRepo(db);
+    final settings = SettingsStore(db);
+    final server = repo.saveServer(const Server(
+      id: 0,
+      name: 'Provider',
+      type: SourceType.m3uUrl,
+      url: 'https://provider.test/list.m3u',
+    ));
+    final writer = CatalogWriter(db, server.id);
+    final intlCat = writer.category(Section.live, 'uk', 'UK News');
+    final trCat = writer.category(Section.live, 'tr', 'TR ULUSAL');
+    writer.item(Section.live, intlCat, 'ch-uk', 'BBC', url: 'https://provider.test/uk.ts');
+    writer.item(Section.live, trCat, 'ch-tr', 'TRT 1', url: 'https://provider.test/tr.ts');
+    writer.dispose();
+
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        repoProvider.overrideWithValue(repo),
+        settingsProvider.overrideWithValue(settings),
+        pinProvider.overrideWithValue(PinService(settings)),
+      ],
+      child: MaterialApp(
+        theme: tamgaTheme(0),
+        home: BrowsePage(server: server, section: Section.live),
+      ),
+    ));
+    await tester.pump();
+    expect(find.textContaining('TR ULUSAL'), findsWidgets);
+    expect(find.text('TRT 1'), findsOneWidget);
   });
 }

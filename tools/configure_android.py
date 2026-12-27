@@ -14,6 +14,13 @@ source = main_activity.read_text()
 if 'tamga/device' not in source:
     class_pattern = r'class MainActivity\s*:\s*FlutterActivity\(\)\s*(?:\{\s*\})?'
     replacement = '''class MainActivity : FlutterActivity() {
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_BACK && event.repeatCount > 0) {
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "tamga/device")
@@ -113,6 +120,7 @@ import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import android.view.KeyEvent
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.security.KeyStore

@@ -125,7 +125,14 @@ constructor(
             builder.setLoadControl(loadControl)
           }
         }
-        val trackSelector = DefaultTrackSelector(context)
+        val trackSelector =
+            DefaultTrackSelector(context).apply {
+              setParameters(
+                  buildUponParameters()
+                      .setPreferredTextLanguages("tr", "tur", "tr-TR")
+                      .setSelectUndeterminedTextLanguage(true)
+                      .build())
+            }
         builder
             .setTrackSelector(trackSelector)
             .setMediaSourceFactory(asset.getMediaSourceFactory(context))
