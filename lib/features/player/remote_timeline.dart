@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/tamga_ui_tokens.dart';
 import '../../core/util/playback_seek.dart';
 
 /// Seek bar whose keyboard/remote behaviour is adjust → OK apply → Back cancel.
@@ -92,16 +93,28 @@ class _RemoteTimelineState extends State<RemoteTimeline> {
     final maxMs =
         widget.duration.inMilliseconds <= 0 ? 1 : widget.duration.inMilliseconds;
     final active = widget.scrub.isActive;
+    final highlighted = _focused || active;
     return Focus(
       onKeyEvent: _onKey,
       onFocusChange: (f) => setState(() => _focused = f),
       child: DecoratedBox(
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(10),
+          color: highlighted
+              ? TamgaUiTokens.focusAmber.withValues(alpha: .10)
+              : Colors.transparent,
           border: Border.all(
-            color: _focused ? Colors.amberAccent : Colors.transparent,
-            width: 2,
+            color: highlighted ? TamgaUiTokens.focusAmber : Colors.transparent,
+            width: 2.5,
           ),
+          boxShadow: highlighted
+              ? [
+                  BoxShadow(
+                    color: TamgaUiTokens.focusAmber.withValues(alpha: .32),
+                    blurRadius: 10,
+                  ),
+                ]
+              : null,
         ),
         child: Row(children: [
           const SizedBox(width: 8),
@@ -114,31 +127,43 @@ class _RemoteTimelineState extends State<RemoteTimeline> {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                color: active ? Colors.amberAccent : Colors.white,
-                fontWeight: active ? FontWeight.bold : null,
+                color: active ? TamgaUiTokens.focusAmber : TamgaUiTokens.textPrimary,
+                fontWeight: active ? FontWeight.bold : FontWeight.w600,
               ),
             ),
           ),
           Expanded(
             flex: 3,
             child: ExcludeFocus(
-              child: Slider(
-                value: shown.inMilliseconds.clamp(0, maxMs).toDouble(),
-                max: maxMs.toDouble(),
-                onChanged: widget.duration > Duration.zero
-                    ? (v) {
-                        widget.onInteraction();
-                        widget.onSeek(Duration(milliseconds: v.round()));
-                      }
-                    : null,
-                onChangeStart: (_) {
-                  widget.onDragStart?.call();
-                  widget.onInteraction();
-                },
-                onChangeEnd: (_) {
-                  widget.onDragEnd?.call();
-                  widget.onInteraction();
-                },
+              child: SliderTheme(
+                data: SliderTheme.of(context).copyWith(
+                  activeTrackColor:
+                      active ? TamgaUiTokens.focusAmber : TamgaUiTokens.tealBright,
+                  inactiveTrackColor: Colors.white24,
+                  thumbColor: highlighted
+                      ? TamgaUiTokens.focusAmber
+                      : TamgaUiTokens.tealBright,
+                  overlayColor: TamgaUiTokens.focusAmber.withValues(alpha: .22),
+                  trackHeight: 4,
+                ),
+                child: Slider(
+                  value: shown.inMilliseconds.clamp(0, maxMs).toDouble(),
+                  max: maxMs.toDouble(),
+                  onChanged: widget.duration > Duration.zero
+                      ? (v) {
+                          widget.onInteraction();
+                          widget.onSeek(Duration(milliseconds: v.round()));
+                        }
+                      : null,
+                  onChangeStart: (_) {
+                    widget.onDragStart?.call();
+                    widget.onInteraction();
+                  },
+                  onChangeEnd: (_) {
+                    widget.onDragEnd?.call();
+                    widget.onInteraction();
+                  },
+                ),
               ),
             ),
           ),
@@ -150,7 +175,7 @@ class _RemoteTimelineState extends State<RemoteTimeline> {
                   : 'Bilinmiyor',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white),
+              style: const TextStyle(color: TamgaUiTokens.textSecondary),
             ),
           ),
           const SizedBox(width: 8),

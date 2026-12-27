@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/models.dart';
+import '../../core/tamga_ui_tokens.dart';
 import '../../core/util/series.dart';
 import '../../data/content_repository.dart';
 import '../common/cinema.dart';
@@ -208,6 +209,10 @@ class _DiscoverPageState extends State<DiscoverPage> {
                       final entry = collection.entries[index];
                       final item = entry.item;
                       final isFav = repo?.isFav(item) ?? false;
+                      final pr = repo?.progress(progressKeyFor(item));
+                      final progress = (pr != null && pr.dur > 0 && pr.pos > 0)
+                          ? (pr.pos / pr.dur).clamp(0.0, 1.0).toDouble()
+                          : null;
                       final title = _displayTitle(item);
                       final autofocus = !firstCardAssigned;
                       firstCardAssigned = true;
@@ -228,13 +233,22 @@ class _DiscoverPageState extends State<DiscoverPage> {
                                     : Icons.movie,
                               ),
                               if (isFav)
-                                const Positioned(
-                                  top: 8,
-                                  right: 8,
-                                  child: Icon(
-                                    Icons.star,
-                                    size: 18,
-                                    color: Colors.amber,
+                                Positioned(
+                                  top: 6,
+                                  right: 6,
+                                  child: DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      color: Colors.black.withValues(alpha: .55),
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: const Padding(
+                                      padding: EdgeInsets.all(4),
+                                      child: Icon(
+                                        Icons.star,
+                                        size: 16,
+                                        color: TamgaUiTokens.focusAmber,
+                                      ),
+                                    ),
                                   ),
                                 ),
                               Positioned(
@@ -242,14 +256,20 @@ class _DiscoverPageState extends State<DiscoverPage> {
                                 right: 0,
                                 bottom: 0,
                                 child: Container(
-                                  padding: const EdgeInsets.fromLTRB(8, 22, 8, 8),
+                                  padding: EdgeInsets.fromLTRB(
+                                    8,
+                                    24,
+                                    8,
+                                    progress != null ? 10 : 8,
+                                  ),
                                   decoration: const BoxDecoration(
                                     gradient: LinearGradient(
                                       begin: Alignment.topCenter,
                                       end: Alignment.bottomCenter,
                                       colors: [
                                         Colors.transparent,
-                                        Color(0xE60A0E14),
+                                        Color(0xB80B0F17),
+                                        Color(0xF00B0F17),
                                       ],
                                     ),
                                   ),
@@ -262,7 +282,7 @@ class _DiscoverPageState extends State<DiscoverPage> {
                                         maxLines: 2,
                                         overflow: TextOverflow.ellipsis,
                                         style: const TextStyle(
-                                          color: Colors.white,
+                                          color: TamgaUiTokens.textPrimary,
                                           fontWeight: FontWeight.w700,
                                           fontSize: 13,
                                         ),
@@ -274,7 +294,7 @@ class _DiscoverPageState extends State<DiscoverPage> {
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: const TextStyle(
-                                            color: Color(0xFF93C5FD),
+                                            color: TamgaUiTokens.tealBright,
                                             fontSize: 11,
                                             fontWeight: FontWeight.w600,
                                           ),
@@ -284,6 +304,18 @@ class _DiscoverPageState extends State<DiscoverPage> {
                                   ),
                                 ),
                               ),
+                              if (progress != null)
+                                Positioned(
+                                  left: 0,
+                                  right: 0,
+                                  bottom: 0,
+                                  child: LinearProgressIndicator(
+                                    value: progress,
+                                    minHeight: 3,
+                                    color: TamgaUiTokens.tealBright,
+                                    backgroundColor: Colors.white24,
+                                  ),
+                                ),
                             ],
                           ),
                         ),

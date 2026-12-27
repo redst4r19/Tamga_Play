@@ -2,22 +2,27 @@ import 'package:flutter/material.dart';
 
 import '../../core/tamga_ui_tokens.dart';
 
-/// Shared cinematic surface: soft accent glow over the palette background.
+/// Shared cinematic surface: deep obsidian base with subtle top radial glow.
 class CinemaBackdrop extends StatelessWidget {
   const CinemaBackdrop({super.key, required this.child});
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final topGlow = isDark
+        ? Color.alphaBlend(scheme.primary.withValues(alpha: .14), TamgaUiTokens.obsidianGlow)
+        : scheme.primary.withValues(alpha: .16);
     return DecoratedBox(
       decoration: BoxDecoration(
         gradient: RadialGradient(
-          center: const Alignment(-.8, -1),
-          radius: 1.6,
+          center: const Alignment(0, -1.1),
+          radius: 1.5,
           colors: [
-            scheme.primary.withValues(alpha: .22),
-            Theme.of(context).scaffoldBackgroundColor,
+            topGlow,
+            theme.scaffoldBackgroundColor,
           ],
         ),
       ),
@@ -26,7 +31,7 @@ class CinemaBackdrop extends StatelessWidget {
   }
 }
 
-/// Focusable tile with a clear accent ring (TV) and ripple (touch).
+/// Focusable tile with high-contrast amber TV focus ring and glass surface.
 class CinemaTile extends StatefulWidget {
   const CinemaTile({
     super.key,
@@ -53,33 +58,57 @@ class _CinemaTileState extends State<CinemaTile> {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final text = theme.textTheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final reduceMotion = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    final anim = reduceMotion ? Duration.zero : TamgaUiTokens.focusAnimation;
     return AnimatedScale(
       scale: _focused ? 1.04 : 1,
-      duration: TamgaUiTokens.focusAnimation,
+      duration: anim,
       child: AnimatedContainer(
-        duration: TamgaUiTokens.focusAnimation,
+        duration: anim,
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(16),
           border: Border.all(
-            color: _focused ? scheme.primary : scheme.primary.withValues(alpha: .2),
-            width: _focused ? 3 : 1,
+            color: _focused
+                ? TamgaUiTokens.focusAmber
+                : scheme.primary.withValues(alpha: .18),
+            width: _focused ? TamgaUiTokens.focusBorderWidth : 1,
           ),
+          boxShadow: _focused
+              ? [
+                  BoxShadow(
+                    color: TamgaUiTokens.focusAmber.withValues(alpha: .35),
+                    blurRadius: 16,
+                    spreadRadius: 1,
+                  ),
+                ]
+              : null,
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [
-              scheme.primary.withValues(alpha: _focused ? .30 : .14),
-              scheme.surface,
-            ],
+            colors: isDark
+                ? [
+                    Color.alphaBlend(
+                      (_focused ? TamgaUiTokens.focusAmber : scheme.primary)
+                          .withValues(alpha: _focused ? .18 : .12),
+                      TamgaUiTokens.glassSurface,
+                    ),
+                    TamgaUiTokens.glassSurfaceStrong,
+                  ]
+                : [
+                    scheme.primary.withValues(alpha: _focused ? .22 : .10),
+                    scheme.surface,
+                  ],
           ),
         ),
         child: Material(
           type: MaterialType.transparency,
           child: InkWell(
             autofocus: widget.autofocus,
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(16),
             onFocusChange: (f) => setState(() => _focused = f),
             onTap: widget.enabled ? widget.onTap : null,
             child: Opacity(
@@ -89,7 +118,11 @@ class _CinemaTileState extends State<CinemaTile> {
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(widget.icon, size: 42, color: scheme.primary),
+                    Icon(
+                      widget.icon,
+                      size: 42,
+                      color: _focused ? TamgaUiTokens.focusAmber : scheme.primary,
+                    ),
                     const SizedBox(height: 10),
                     Text(
                       widget.label,
@@ -127,10 +160,29 @@ class CinemaSectionTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
-        child: Text(text,
-            style: Theme.of(context)
-                .textTheme
-                .titleLarge
-                ?.copyWith(fontWeight: FontWeight.w800)),
+        child: Row(
+          children: [
+            Container(
+              width: 4,
+              height: 20,
+              margin: const EdgeInsets.only(right: 10),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.primary,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            Expanded(
+              child: Text(
+                text,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context)
+                    .textTheme
+                    .titleLarge
+                    ?.copyWith(fontWeight: FontWeight.w800),
+              ),
+            ),
+          ],
+        ),
       );
 }

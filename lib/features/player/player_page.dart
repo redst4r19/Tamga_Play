@@ -18,6 +18,7 @@ import '../../core/media3_diagnostics.dart';
 import '../../core/media3_playback.dart';
 import '../../core/playback_engine.dart';
 import '../../core/providers.dart';
+import '../../core/tamga_ui_tokens.dart';
 import '../../core/util/back_key_latch.dart';
 import '../../core/util/controls_hide_timer.dart';
 import '../../core/util/deferred_resume.dart';
@@ -26,6 +27,7 @@ import '../../core/media3_subtitles.dart';
 import '../../core/util/subtitle_captions.dart';
 import '../../core/util/text.dart';
 import '../../data/net.dart';
+import '../common/widgets.dart';
 import 'control_key_activity.dart';
 import 'play_queue.dart';
 import 'player_service.dart';
@@ -89,7 +91,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
   late SubStyle sub = ref.read(settingsProvider).subStyle;
 
   AspectMode aspect = AspectMode.fit;
-  bool controls = true, buffering = false, showNext = false;
+  bool controls = true, buffering = false, showNext = false, _showInfoDrawer = false;
   bool _completionHandled = false;
   final _backKeyLatch = BackKeyLatch();
   final _deferredResume = DeferredResume();
@@ -893,7 +895,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
   void _scheduleHide() {
     _hide.reset(
       suspended: controlsHideSuspended(
-        modalActive: _modalActive,
+        modalActive: _modalActive || _showInfoDrawer,
         adjustingSlider: _adjustingSlider,
         scrubbing: _scrub.isActive,
         pointersDown: _controlPointers.isNotEmpty,
@@ -904,6 +906,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
   void _dismissControls() {
     _hide.cancel();
     _adjustingSlider = false;
+    _showInfoDrawer = false;
     _scrub.cancel();
     _scrubRepeats = 0;
     _controlPointers.clear();
@@ -926,6 +929,11 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
 
     if (isBack) {
       if (!_backKeyLatch.acceptDown()) return KeyEventResult.handled;
+      if (_showInfoDrawer) {
+        setState(() => _showInfoDrawer = false);
+        _poke();
+        return KeyEventResult.handled;
+      }
       if (_scrub.isActive) {
         setState(_scrub.cancel);
         _poke();
@@ -1154,9 +1162,16 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
     return Scaffold(
       backgroundColor: Colors.black,
       body: PopScope<void>(
-        canPop: !controls,
+        canPop: !controls && !_showInfoDrawer,
         onPopInvokedWithResult: (didPop, _) {
-          if (!didPop && controls) _dismissControls();
+          if (!didPop) {
+            if (_showInfoDrawer) {
+              setState(() => _showInfoDrawer = false);
+              _poke();
+            } else if (controls) {
+              _dismissControls();
+            }
+          }
         },
         child: Focus(
           focusNode: _focus,
@@ -1193,6 +1208,22 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
                             style: const TextStyle(color: Colors.white)),
                       ),
                     ),
+                  ),
+                if (controls && _engineChosen)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    top: 0,
+                    child: IgnorePointer(
+                      child: _topHeaderOverlay(),
+                    ),
+                  ),
+                if (controls && _engineChosen && _showInfoDrawer)
+                  Positioned(
+                    top: 68,
+                    right: 12,
+                    bottom: 196,
+                    child: _infoDrawerOverlay(),
                   ),
                 if (controls && _engineChosen)
                   Positioned(
@@ -1560,8 +1591,307 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
         },
       );
 
+  String _clockNow() {
+    final now = DateTime.now();
+    return '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+  }
+
+  Widget _topHeaderOverlay() {
+    final title = entry.epTitle != null ? '${entry.title} — ${entry.epTitle}' : entry.title;
+    final rating = entry.item?.rating ?? 0;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xCC0B0F17), Color(0x660B0F17), Colors.transparent],
+        ),
+      ),
+      child: SafeArea(
+        bottom: false,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: Image.asset(
+                'assets/tamga_brand.jpg',
+                width: 26,
+                height: 26,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => const Icon(
+                  Icons.play_circle_fill,
+                  size: 24,
+                  color: TamgaUiTokens.tealBright,
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: TamgaUiTokens.textPrimary,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  if (rating > 0)
+                    Text(
+                      '★ ${rating.toStringAsFixed(1)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: TamgaUiTokens.focusAmber,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            if (entry.live)
+              Container(
+                margin: const EdgeInsets.only(right: 6),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: TamgaUiTokens.liveRed,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: const Text(
+                  'CANLI',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: .6,
+                  ),
+                ),
+              ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: TamgaUiTokens.glassSurface,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: TamgaUiTokens.tealBright.withValues(alpha: .30),
+                ),
+              ),
+              child: Text(
+                _usingMedia3 ? 'Media3' : 'libmpv',
+                style: const TextStyle(
+                  color: TamgaUiTokens.tealBright,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              _clockNow(),
+              style: const TextStyle(
+                color: TamgaUiTokens.textPrimary,
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _infoDrawerOverlay() {
+    final width = (MediaQuery.sizeOf(context).width - 24).clamp(220.0, 320.0);
+    final info = _liveInfo;
+    final size = _usingMedia3
+        ? _media3?.value.size
+        : Size(
+            (ps.player.state.width ?? 0).toDouble(),
+            (ps.player.state.height ?? 0).toDouble(),
+          );
+    final resolution = size == null || size.isEmpty
+        ? 'Bilinmiyor'
+        : '${size.width.round()} × ${size.height.round()}';
+    return Material(
+      color: Colors.transparent,
+      child: Container(
+        key: const Key('player-tech-drawer'),
+        width: width,
+        padding: const EdgeInsets.all(14),
+        decoration: TamgaUiTokens.glassPanel(
+          surfaceColor: TamgaUiTokens.glassSurfaceStrong,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.analytics_outlined,
+                    size: 18, color: TamgaUiTokens.tealBright),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text(
+                    'Teknik Bilgiler',
+                    style: TextStyle(
+                      color: TamgaUiTokens.textPrimary,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 15,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: 'Kapat',
+                  icon: const Icon(Icons.close, color: Colors.white70, size: 18),
+                  onPressed: () {
+                    setState(() => _showInfoDrawer = false);
+                    _poke();
+                  },
+                ),
+              ],
+            ),
+            const Divider(color: Colors.white12, height: 14),
+            Expanded(
+              child: ListView(
+                padding: EdgeInsets.zero,
+                children: [
+                  _drawerFact('Motor', _usingMedia3 ? 'Media3' : 'libmpv'),
+                  _drawerFact('Çözünürlük', resolution),
+                  _drawerFact('Ölçekleme', aspect.label),
+                  _drawerFact(
+                    'Akış hızı',
+                    formatStreamRate(_usingMedia3 ? info?.measuredBytesPerSecond : null),
+                  ),
+                  if (_usingMedia3 && info != null)
+                    for (final line in info.lines())
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 2),
+                        child: Text(
+                          line,
+                          style: const TextStyle(
+                            color: TamgaUiTokens.textSecondary,
+                            fontSize: 12,
+                          ),
+                        ),
+                      )
+                  else
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 4),
+                      child: Text(
+                        'Kodek / ayrıntılı tanılama: Bilinmiyor',
+                        style: TextStyle(
+                          color: TamgaUiTokens.textSecondary,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerRight,
+              child: OutlinedButton.icon(
+                onPressed: () {
+                  setState(() => _showInfoDrawer = false);
+                  unawaited(_showDiagnostics());
+                },
+                icon: const Icon(Icons.description_outlined, size: 16),
+                label: const Text('Detaylı rapor'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _drawerFact(String label, String value) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                label,
+                style: const TextStyle(
+                  color: TamgaUiTokens.textSecondary,
+                  fontSize: 12,
+                ),
+              ),
+            ),
+            Flexible(
+              child: Text(
+                value,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: TamgaUiTokens.textPrimary,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+
+  Future<void> _showEpisodesDialog() async {
+    _hide.cancel();
+    _modalActive = true;
+    final count = widget.queue.length;
+    final selected = await showDialog<int>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Bölümler'),
+        content: SizedBox(
+          width: 440,
+          height: 360,
+          child: ListView.builder(
+            itemCount: count,
+            itemBuilder: (context, i) {
+              final item = widget.queue.entryAt(i);
+              final label = item.epTitle != null && item.epTitle!.isNotEmpty
+                  ? '${item.title} — ${item.epTitle}'
+                  : item.title;
+              return ListTile(
+                autofocus: i == index,
+                selected: i == index,
+                leading: Text('${i + 1}'),
+                title: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis),
+                trailing: i == index ? const Icon(Icons.play_arrow) : null,
+                onTap: () => Navigator.pop(dialogContext, i),
+              );
+            },
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Kapat'),
+          ),
+        ],
+      ),
+    );
+    _modalActive = false;
+    if (selected != null && selected != index && mounted) {
+      _go(selected);
+    } else if (mounted) {
+      _poke();
+    }
+  }
+
   Widget _overlay() {
     final title = entry.epTitle != null ? '${entry.title} — ${entry.epTitle}' : entry.title;
+    final wide = MediaQuery.sizeOf(context).width >= 600;
     Tracks tracksNow() => ps.player.state.tracks;
 
     Widget actionRow() => SingleChildScrollView(
@@ -1589,7 +1919,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
                     : 'Zaman çizelgesini ayarla',
                 icon: Icon(
                   _scrub.isActive ? Icons.close : Icons.linear_scale,
-                  color: Colors.white,
+                  color: _scrub.isActive ? TamgaUiTokens.focusAmber : Colors.white,
                 ),
                 onPressed: _toggleScrub,
               ),
@@ -1647,14 +1977,14 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
                 icon: Icon(Icons.fiber_manual_record),
               ),
             if (_usingMedia3)
-              _menu<String>(Icons.audiotrack, 'Ses parçası', [
+              _menu<String>(Icons.audiotrack, 'Ses İzi', [
                 if (_media3AudioTracks.isEmpty)
                   const PopupMenuItem(enabled: false, child: Text('Parça bilgisi yok')),
                 for (final track in _media3AudioTracks)
                   PopupMenuItem(value: track.id, child: Text(_media3TrackName(track))),
               ], _selectMedia3AudioTrack)
             else
-              _menu<AudioTrack>(Icons.audiotrack, 'Ses parçası', [
+              _menu<AudioTrack>(Icons.audiotrack, 'Ses İzi', [
                 if (tracksNow().audio.isEmpty)
                   const PopupMenuItem(enabled: false, child: Text('Parça bilgisi yok')),
                 for (final track in tracksNow().audio)
@@ -1676,7 +2006,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
                 const PopupMenuItem<Object>(value: 'plus', child: Text('Gecikme +0,5 sn')),
                 const PopupMenuItem<Object>(value: 'style', child: Text('Renk ve boyut…')),
               ], _onSubMenu),
-            _menu<AspectMode>(Icons.aspect_ratio, 'Görüntü oranı', [
+            _menu<AspectMode>(Icons.aspect_ratio, 'Görüntü Oranı', [
               for (final mode in AspectMode.values)
                 CheckedPopupMenuItem(
                   value: mode,
@@ -1684,6 +2014,12 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
                   child: Text(mode.label),
                 ),
             ], (mode) => setState(() => aspect = mode)),
+            if (!entry.live && widget.queue.length > 1)
+              IconButton(
+                tooltip: 'Bölümler',
+                icon: const Icon(Icons.playlist_play, color: Colors.white),
+                onPressed: _showEpisodesDialog,
+              ),
             if (!_usingMedia3)
               _menu<VideoDecoderMode>(Icons.memory, 'Çözümleyici', [
                 for (final mode in VideoDecoderMode.values)
@@ -1722,85 +2058,123 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
               icon: const Icon(Icons.volume_up),
               onPressed: () => _changeVolume(5),
             ),
+            IconButton(
+              tooltip: 'Bilgi',
+              icon: Icon(
+                Icons.info_outline,
+                color: _showInfoDrawer ? TamgaUiTokens.tealBright : Colors.white,
+              ),
+              onPressed: () {
+                setState(() => _showInfoDrawer = !_showInfoDrawer);
+                _poke();
+              },
+            ),
           ]),
         );
 
-    return Material(
-      key: _controlsOverlayKey,
-      color: Colors.black.withValues(alpha: .9),
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(14)),
-      child: SafeArea(
-        top: false,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxHeight: 200),
-          child: Theme(
-            data: Theme.of(context).copyWith(
-              iconButtonTheme: IconButtonThemeData(
-                style: IconButton.styleFrom(
-                  foregroundColor: Colors.white,
-                  focusColor: Colors.white24,
+    return Padding(
+      padding: wide ? const EdgeInsets.fromLTRB(14, 0, 14, 12) : EdgeInsets.zero,
+      child: Material(
+        key: _controlsOverlayKey,
+        color: TamgaUiTokens.glassSurfaceStrong,
+        shape: RoundedRectangleBorder(
+          borderRadius: wide
+              ? BorderRadius.circular(TamgaUiTokens.panelRadius)
+              : const BorderRadius.vertical(top: Radius.circular(TamgaUiTokens.panelRadius)),
+          side: BorderSide(color: TamgaUiTokens.tealBright.withValues(alpha: .20)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 210),
+            child: Theme(
+              data: Theme.of(context).copyWith(
+                iconButtonTheme: IconButtonThemeData(
+                  style: IconButton.styleFrom(
+                    foregroundColor: TamgaUiTokens.textPrimary,
+                    focusColor: TamgaUiTokens.focusAmber.withValues(alpha: .32),
+                  ),
                 ),
               ),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                SizedBox(
-                  height: 32,
-                  child: Row(children: [
-                    Expanded(
-                      child: Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 18,
-                            fontWeight: FontWeight.w700),
-                      ),
-                    ),
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      tooltip: 'Oynatma bilgisi',
-                      icon: const Icon(Icons.info_outline, color: Colors.white, size: 20),
-                      onPressed: _showDiagnostics,
-                    ),
-                  ]),
-                ),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                          color: Theme.of(context).colorScheme.primary.withValues(alpha: .7)),
-                    ),
-                    child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      Icon(Icons.speed,
-                          size: 14, color: Theme.of(context).colorScheme.primary),
-                      const SizedBox(width: 6),
-                      Flexible(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  SizedBox(
+                    height: 30,
+                    child: Row(children: [
+                      if (entry.live)
+                        Container(
+                          margin: const EdgeInsets.only(right: 8),
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: TamgaUiTokens.focusAmber.withValues(alpha: .20),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(color: TamgaUiTokens.focusAmber),
+                          ),
+                          child: Text(
+                            '${index + 1}',
+                            style: const TextStyle(
+                              color: TamgaUiTokens.focusAmber,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      Expanded(
                         child: Text(
-                          _infoLine,
-                          key: const Key('playback-info-line'),
+                          title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: Colors.white, fontSize: 12),
+                          style: const TextStyle(
+                              color: TamgaUiTokens.textPrimary,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700),
                         ),
                       ),
                     ]),
                   ),
-                ),
-                if (!entry.live && _scrub.isActive)
-                  const Text(
-                    'Hedef ayarlanıyor: ◀ ▶ değiştir • OK uygula • Geri iptal',
-                    style: TextStyle(color: Colors.amberAccent, fontSize: 12),
+                  if (entry.live && entry.item != null) ...[
+                    const SizedBox(height: 2),
+                    NowNextBar(repo: repo, item: entry.item!),
+                  ],
+                  const SizedBox(height: 4),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: TamgaUiTokens.obsidianBg.withValues(alpha: .6),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                            color: TamgaUiTokens.tealBright.withValues(alpha: .55)),
+                      ),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        const Icon(Icons.speed,
+                            size: 14, color: TamgaUiTokens.tealBright),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            _infoLine,
+                            key: const Key('playback-info-line'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                color: TamgaUiTokens.textPrimary, fontSize: 12),
+                          ),
+                        ),
+                      ]),
+                    ),
                   ),
-                if (!entry.live) SizedBox(height: 40, child: _seekBar()),
-                if (entry.live) const SizedBox(height: 8),
-                SizedBox(height: 46, child: actionRow()),
-              ]),
+                  if (!entry.live && _scrub.isActive)
+                    const Text(
+                      'Hedef ayarlanıyor: ◀ ▶ değiştir • OK uygula • Geri iptal',
+                      style: TextStyle(color: TamgaUiTokens.focusAmber, fontSize: 12),
+                    ),
+                  if (!entry.live) SizedBox(height: 40, child: _seekBar()),
+                  if (entry.live) const SizedBox(height: 4),
+                  SizedBox(height: 46, child: actionRow()),
+                ]),
+              ),
             ),
           ),
         ),

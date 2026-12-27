@@ -119,12 +119,18 @@ class _TamgaActionCardState extends State<TamgaActionCard> {
           borderRadius: radius,
           border: Border.all(
             color: _focused
-                ? theme.colorScheme.primary
-                : theme.colorScheme.outline.withValues(alpha: .28),
-            width: _focused ? 3 : 1,
+                ? TamgaUiTokens.focusAmber
+                : theme.colorScheme.primary.withValues(alpha: .18),
+            width: _focused ? TamgaUiTokens.focusBorderWidth : 1,
           ),
           boxShadow: _focused
-              ? [BoxShadow(color: theme.colorScheme.primary.withValues(alpha: .24), blurRadius: 12)]
+              ? [
+                  BoxShadow(
+                    color: TamgaUiTokens.focusAmber.withValues(alpha: .35),
+                    blurRadius: 14,
+                    spreadRadius: 1,
+                  ),
+                ]
               : null,
         ),
         child: ClipRRect(
@@ -231,10 +237,18 @@ class NowNextBar extends StatelessWidget {
           p.length > 1 ? '${p[0].title}   ›   ${p[1].title}' : p[0].title,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 12, color: Colors.white70),
+          style: const TextStyle(fontSize: 12, color: TamgaUiTokens.textSecondary),
         ),
-        const SizedBox(height: 2),
-        LinearProgressIndicator(value: p[0].progress(nowSec), minHeight: 2),
+        const SizedBox(height: 3),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(2),
+          child: LinearProgressIndicator(
+            value: p[0].progress(nowSec),
+            minHeight: 3,
+            color: TamgaUiTokens.tealBright,
+            backgroundColor: Colors.white12,
+          ),
+        ),
       ],
     );
   }

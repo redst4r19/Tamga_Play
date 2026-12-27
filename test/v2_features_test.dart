@@ -10,8 +10,10 @@ import 'package:iptv_player/core/db/app_database.dart';
 import 'package:iptv_player/core/models.dart';
 import 'package:iptv_player/core/settings.dart';
 import 'package:iptv_player/core/tamga_themes.dart';
+import 'package:iptv_player/core/tamga_ui_tokens.dart';
 import 'package:iptv_player/data/catalog_writer.dart';
 import 'package:iptv_player/data/content_repository.dart';
+import 'package:iptv_player/features/common/cinema.dart';
 import 'package:iptv_player/features/common/widgets.dart';
 import 'package:iptv_player/features/discover/discover_page.dart';
 import 'package:iptv_player/features/settings/backup_service.dart';
@@ -465,5 +467,55 @@ void main() {
     } finally {
       db.dispose();
     }
+  });
+
+  testWidgets('Obsidian Teal theme and amber TV focus ring respect reduce-motion',
+      (tester) async {
+    final theme = tamgaTheme(0);
+    expect(theme.scaffoldBackgroundColor, TamgaUiTokens.obsidianBg);
+    expect(tamgaPalettes.first.accent, TamgaUiTokens.tealBright);
+
+    await tester.pumpWidget(MaterialApp(
+      theme: theme,
+      home: MediaQuery(
+        data: const MediaQueryData(disableAnimations: true),
+        child: Scaffold(
+          body: Column(
+            children: [
+              TamgaActionCard(
+                autofocus: true,
+                onActivate: () {},
+                onLongActivate: () {},
+                child: const SizedBox(width: 120, height: 80, child: Text('Card')),
+              ),
+              SizedBox(
+                width: 140,
+                height: 120,
+                child: CinemaTile(
+                  icon: Icons.live_tv,
+                  label: 'Canlı TV',
+                  onTap: () {},
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ));
+    await tester.pump();
+
+    final cardContainer = tester.widget<AnimatedContainer>(find.descendant(
+      of: find.byType(TamgaActionCard),
+      matching: find.byType(AnimatedContainer),
+    ));
+    expect(cardContainer.duration, Duration.zero);
+    final decoration = cardContainer.decoration! as BoxDecoration;
+    expect((decoration.border! as Border).top.color, TamgaUiTokens.focusAmber);
+
+    final tileContainer = tester.widget<AnimatedContainer>(find.descendant(
+      of: find.byType(CinemaTile),
+      matching: find.byType(AnimatedContainer),
+    ));
+    expect(tileContainer.duration, Duration.zero);
   });
 }
