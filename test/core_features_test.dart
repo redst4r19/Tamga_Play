@@ -1966,7 +1966,7 @@ not a cue
     final appDb = AppDb.openAt(':memory:');
     try {
       final settings = SettingsStore(appDb);
-      expect(tamgaPalettes.map((palette) => palette.name).toList(), [
+      expect(tamgaPalettes.take(10).map((palette) => palette.name).toList(), [
         'Tamga Signature',
         'Obsidian',
         'Arctic Blue',

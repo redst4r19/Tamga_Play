@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
+import '../../core/tamga_themes.dart';
 import '../../core/tamga_ui_tokens.dart';
 
-/// Shared cinematic surface: deep obsidian base with subtle top radial glow.
+/// Shared cinematic surface: deep obsidian base with primary/secondary radial glows
+/// and subtle emblem watermark for Special Collection themes.
 class CinemaBackdrop extends StatelessWidget {
   const CinemaBackdrop({super.key, required this.child});
   final Widget child;
@@ -12,21 +14,67 @@ class CinemaBackdrop extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
+    final palette = currentTamgaPalette();
     final topGlow = isDark
-        ? Color.alphaBlend(scheme.primary.withValues(alpha: .14), TamgaUiTokens.obsidianGlow)
+        ? Color.alphaBlend(
+            scheme.primary.withValues(alpha: .16),
+            TamgaUiTokens.obsidianGlow,
+          )
         : scheme.primary.withValues(alpha: .16);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: RadialGradient(
-          center: const Alignment(0, -1.1),
-          radius: 1.5,
-          colors: [
-            topGlow,
-            theme.scaffoldBackgroundColor,
-          ],
+    final secondaryGlow = palette.secondaryAccent != null
+        ? palette.effectiveSecondary.withValues(alpha: isDark ? .14 : .08)
+        : Colors.transparent;
+    final emblemPath = palette.isPremiumCollection ? palette.emblemAssetPath : null;
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: RadialGradient(
+              center: const Alignment(-0.4, -1.1),
+              radius: 1.5,
+              colors: [
+                topGlow,
+                theme.scaffoldBackgroundColor,
+              ],
+            ),
+          ),
         ),
-      ),
-      child: child,
+        if (palette.secondaryAccent != null)
+          IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: RadialGradient(
+                  center: const Alignment(1.0, 1.0),
+                  radius: 1.15,
+                  colors: [
+                    secondaryGlow,
+                    Colors.transparent,
+                  ],
+                ),
+              ),
+            ),
+          ),
+        if (emblemPath != null)
+          Positioned(
+            right: -12,
+            bottom: -12,
+            child: IgnorePointer(
+              child: Opacity(
+                opacity: 0.065,
+                child: Image.asset(
+                  emblemPath,
+                  width: 240,
+                  height: 240,
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                ),
+              ),
+            ),
+          ),
+        child,
+      ],
     );
   }
 }

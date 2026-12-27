@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:iptv_player/core/cloud_sync.dart';
 import 'package:iptv_player/core/db/app_database.dart';
+import 'package:iptv_player/core/feature_registry.dart';
 import 'package:iptv_player/core/models.dart';
 import 'package:iptv_player/core/settings.dart';
 import 'package:iptv_player/core/tamga_themes.dart';
@@ -18,6 +19,7 @@ import 'package:iptv_player/features/common/widgets.dart';
 import 'package:iptv_player/features/discover/discover_page.dart';
 import 'package:iptv_player/features/browse/browse_page.dart';
 import 'package:iptv_player/features/settings/backup_service.dart';
+import 'package:iptv_player/features/settings/theme_selector_page.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iptv_player/core/providers.dart';
 import 'package:sqlite3/sqlite3.dart' show sqlite3;
@@ -561,5 +563,111 @@ void main() {
     await tester.pump();
     expect(find.textContaining('TR ULUSAL'), findsWidgets);
     expect(find.text('TRT 1'), findsOneWidget);
+  });
+
+  test('10 Special Collection themes are registered with early-access unlock and premium gating simulation', () {
+    expect(tamgaPalettes.length, 20);
+    final collection = tamgaPalettes.sublist(10);
+    expect(collection.map((p) => p.name).toList(), [
+      'Altın Aslan',
+      'Lacivert Kanarya',
+      'Kara Kartal',
+      'Bordo Kaplan',
+      'Ege Ankası',
+      'Zümrüt Timsah',
+      'Çift Başlı Kartal',
+      'Derin Köpekbalığı',
+      'Şahlanan Küheylan',
+      'Sarı Mavi Sırtlan',
+    ]);
+    expect(collection[0].starCount, 5);
+    expect(collection[2].starCount, 3);
+    expect(collection[3].starCount, 1);
+    for (final p in collection) {
+      expect(p.tier, TamgaThemeTier.premium);
+      expect(p.secondaryAccent, isNotNull);
+      expect(p.emblemAssetPath, isNotNull);
+      expect(File(p.emblemAssetPath!).existsSync(), isTrue);
+    }
+
+    expect(
+      FeatureRegistry.availability(TamgaFeature.premiumThemes),
+      FeatureAvailability.available,
+    );
+    expect(FeatureRegistry.paymentGatingEnabled, isFalse);
+
+    // Erken erişim: paymentGatingEnabled == false iken tüm temalar açık.
+    for (final p in tamgaPalettes) {
+      expect(FeatureRegistry.isThemeUnlocked(p), isTrue);
+    }
+
+    // Simülasyon: paymentGatingEnabled == true iken standartlar açık,
+    // koleksiyon temaları entitlement'a göre kilitlenir/açılır.
+    for (final p in tamgaPalettes.take(10)) {
+      expect(
+        FeatureRegistry.isThemeUnlocked(
+          p,
+          hasPremiumEntitlement: false,
+          paymentGatingOverride: true,
+        ),
+        isTrue,
+      );
+    }
+    for (final p in collection) {
+      expect(
+        FeatureRegistry.isThemeUnlocked(
+          p,
+          hasPremiumEntitlement: false,
+          paymentGatingOverride: true,
+        ),
+        isFalse,
+      );
+      expect(
+        FeatureRegistry.isThemeUnlocked(
+          p,
+          hasPremiumEntitlement: true,
+          paymentGatingOverride: true,
+        ),
+        isTrue,
+      );
+    }
+  });
+
+  testWidgets('ThemeSelectorPage switches tabs and persists selected collection theme',
+      (tester) async {
+    final db = AppDb.openAt(':memory:');
+    addTearDown(db.dispose);
+    final repo = ContentRepo(db);
+    final settings = SettingsStore(db);
+    tamgaThemeIndex.value = 0;
+
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        repoProvider.overrideWithValue(repo),
+        settingsProvider.overrideWithValue(settings),
+      ],
+      child: MaterialApp(
+        theme: tamgaTheme(0),
+        home: const ThemeSelectorPage(),
+      ),
+    ));
+    await tester.pump();
+
+    expect(find.text('Standart Temalar'), findsOneWidget);
+    expect(find.text('Özel Koleksiyon'), findsOneWidget);
+
+    await tester.tap(find.text('Özel Koleksiyon'));
+    await tester.pump();
+
+    expect(find.text('Erken Erişim: Tüm Kullanıcılara Açık'), findsOneWidget);
+    expect(find.text('Altın Aslan'), findsWidgets);
+
+    await tester.tap(find.byKey(const ValueKey('theme-card-altin_aslan')));
+    await tester.pump();
+
+    expect(tamgaThemeIndex.value, 10);
+    expect(settings.read('theme_index'), '10');
+    expect(repo.activeProfile().themeIndex, 10);
+    tamgaThemeIndex.value = 0;
   });
 }

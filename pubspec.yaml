@@ -55,3 +55,4 @@ flutter:
   uses-material-design: true
   assets:
     - assets/tamga_brand.jpg
+    - assets/themes/

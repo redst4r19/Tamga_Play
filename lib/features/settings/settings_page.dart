@@ -18,6 +18,7 @@ import '../common/widgets.dart';
 import 'backup_service.dart';
 import 'cloud_sync_page.dart';
 import 'family_profiles_page.dart';
+import 'theme_selector_page.dart';
 
 class SettingsPage extends ConsumerStatefulWidget {
   const SettingsPage({super.key});
@@ -96,32 +97,15 @@ class _State extends ConsumerState<SettingsPage> {
           ListTile(
             leading: const Icon(Icons.palette_outlined),
             title: const Text('Tema seçimi'),
-            subtitle: Text(tamgaPalettes[tamgaThemeIndex.value].name),
+            subtitle: Text(
+              '${currentTamgaPalette().name}'
+              '${currentTamgaPalette().isPremiumCollection ? ' • Özel Koleksiyon' : ''}',
+            ),
+            trailing: const Icon(Icons.chevron_right),
             onTap: () async {
-              await showDialog<void>(context: context, builder: (dialogContext) =>
-                AlertDialog(
-                  title: const Text('Tamga Play renk paletleri'),
-                  content: SizedBox(width: 430, height: 440, child: ListView.builder(
-                    itemCount: tamgaPalettes.length,
-                    itemBuilder: (context, i) {
-                      final palette = tamgaPalettes[i];
-                      return ListTile(
-                        autofocus: i == tamgaThemeIndex.value,
-                        leading: CircleAvatar(backgroundColor: palette.background,
-                          child: Icon(Icons.circle, color: palette.accent)),
-                        title: Text(palette.name),
-                        trailing: i == tamgaThemeIndex.value ? const Icon(Icons.check) : null,
-                        onTap: () {
-                          repo.setActiveProfileTheme(i);
-                          tamgaThemeIndex.value = i;
-                          Navigator.pop(dialogContext);
-                        },
-                      );
-                    },
-                  )),
-                  actions: [TextButton(onPressed: () => Navigator.pop(dialogContext),
-                    child: const Text('Kapat'))],
-                ),
+              await Navigator.push<void>(
+                context,
+                MaterialPageRoute<void>(builder: (_) => const ThemeSelectorPage()),
               );
               if (mounted) setState(() {});
             },
