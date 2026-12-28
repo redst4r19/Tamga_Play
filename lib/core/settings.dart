@@ -53,6 +53,13 @@ class SettingsStore {
   String get liveFormat => read('live_format') ?? 'ts';
   set liveFormat(String v) => write('live_format', v);
 
+  /// Tercih edilen görüntü oranı (oynatıcıda hatırlanır).
+  AspectMode get aspectMode => AspectMode.values.firstWhere(
+        (e) => e.name == read('aspect_mode'),
+        orElse: () => AspectMode.fit,
+      );
+  set aspectMode(AspectMode v) => write('aspect_mode', v.name);
+
   /// Düşük bellek modu: Xtream içeriğini kategori kategori çeker (tepe RAM düşer, süre uzar).
   bool get lowMemorySync => _bool('low_mem_sync', false);
   set lowMemorySync(bool v) => write('low_mem_sync', v ? '1' : '0');

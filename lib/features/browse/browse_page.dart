@@ -81,7 +81,8 @@ class _State extends ConsumerState<BrowsePage> {
       setState(() => _previewFullscreenControls = false);
     }
   });
-  DateTime? _leftPreviewFullscreenAt;
+  bool _recentFullscreenExit = false;
+  Timer? _fullscreenExitTimer;
   MediaItem? _previewItem;
   int? _previewIndex;
   String? _previewError;
@@ -460,7 +461,7 @@ class _State extends ConsumerState<BrowsePage> {
     return Container(
       margin: const EdgeInsets.only(top: 10),
       padding: const EdgeInsets.all(10),
-      decoration: TamgaUiTokens.glassPanel(),
+      decoration: TamgaUiTokens.glassPanel(context: context),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
@@ -494,7 +495,7 @@ class _State extends ConsumerState<BrowsePage> {
                           fontSize: 11,
                           fontWeight: i == 0 ? FontWeight.w700 : FontWeight.w500,
                           color: i == 0
-                              ? TamgaUiTokens.tealBright
+                              ? Theme.of(context).colorScheme.primary
                               : TamgaUiTokens.textSecondary,
                         ),
                       ),
@@ -522,7 +523,7 @@ class _State extends ConsumerState<BrowsePage> {
                       child: LinearProgressIndicator(
                         value: shown[i].progress(nowSec),
                         minHeight: 3,
-                        color: TamgaUiTokens.tealBright,
+                        color: Theme.of(context).colorScheme.primary,
                         backgroundColor: Colors.white12,
                       ),
                     ),
@@ -579,13 +580,14 @@ class _State extends ConsumerState<BrowsePage> {
       width: 220,
       margin: const EdgeInsets.fromLTRB(0, 12, 12, 12),
       padding: const EdgeInsets.all(12),
-      decoration: TamgaUiTokens.glassPanel(),
+      decoration: TamgaUiTokens.glassPanel(context: context),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Icon(Icons.analytics_outlined, size: 16, color: TamgaUiTokens.tealBright),
+              Icon(Icons.analytics_outlined,
+                  size: 16, color: Theme.of(context).colorScheme.primary),
               const SizedBox(width: 6),
               const Expanded(
                 child: Text(
@@ -648,7 +650,7 @@ class _State extends ConsumerState<BrowsePage> {
           const SizedBox(height: 10),
           Container(
             padding: const EdgeInsets.all(10),
-            decoration: TamgaUiTokens.glassPanel(),
+            decoration: TamgaUiTokens.glassPanel(context: context),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -718,7 +720,9 @@ class _State extends ConsumerState<BrowsePage> {
                       tooltip: 'Teknik Bilgiler',
                       icon: Icon(
                         Icons.info_outline,
-                        color: _showPreviewTechInfo ? TamgaUiTokens.tealBright : null,
+                        color: _showPreviewTechInfo
+                            ? Theme.of(context).colorScheme.primary
+                            : null,
                       ),
                       onPressed: () => setState(() => _showPreviewTechInfo = !_showPreviewTechInfo),
                     ),
@@ -816,7 +820,8 @@ class _State extends ConsumerState<BrowsePage> {
                     margin: const EdgeInsets.all(16),
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                     decoration: TamgaUiTokens.glassPanel(
-                      surfaceColor: TamgaUiTokens.glassSurfaceStrong,
+                      context: context,
+                      surfaceColor: TamgaUiTokens.glassSurfaceFor(context, strong: true),
                     ),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
@@ -977,7 +982,11 @@ class _State extends ConsumerState<BrowsePage> {
 
   void _leavePreviewFullscreen() {
     _previewHide.cancel();
-    _leftPreviewFullscreenAt = DateTime.now();
+    _fullscreenExitTimer?.cancel();
+    _recentFullscreenExit = true;
+    _fullscreenExitTimer = Timer(const Duration(milliseconds: 320), () {
+      if (mounted) setState(() => _recentFullscreenExit = false);
+    });
     setState(() {
       _previewFullscreen = false;
       _previewFullscreenControls = true;
@@ -1112,10 +1121,11 @@ class _State extends ConsumerState<BrowsePage> {
   Widget _row(MediaItem it, int i) {
     final on = picked.containsKey(it.id);
     final isPreviewing = section == Section.live && _previewItem?.id == it.id;
+    final accent = Theme.of(context).colorScheme.primary;
     final row = Material(
       color: isPreviewing
-          ? TamgaUiTokens.tealPrimary.withValues(alpha: .16)
-          : TamgaUiTokens.glassSurface,
+          ? accent.withValues(alpha: .22)
+          : TamgaUiTokens.glassSurfaceFor(context),
       child: ListTile(
         selected: on,
         leading: Row(
@@ -1181,8 +1191,8 @@ class _State extends ConsumerState<BrowsePage> {
     return Text('Sonraki: ${next.label}',
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: const TextStyle(
-          color: TamgaUiTokens.tealBright,
+        style: TextStyle(
+          color: Theme.of(context).colorScheme.primary,
           fontSize: 11,
           fontWeight: FontWeight.w600,
         ));
@@ -1282,7 +1292,7 @@ class _State extends ConsumerState<BrowsePage> {
                 child: LinearProgressIndicator(
                   value: progress,
                   minHeight: 3,
-                  color: TamgaUiTokens.tealBright,
+                  color: Theme.of(context).colorScheme.primary,
                   backgroundColor: Colors.white24,
                 ),
               ),
@@ -1329,9 +1339,11 @@ class _State extends ConsumerState<BrowsePage> {
   Widget _liveHintBar() => Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
         decoration: BoxDecoration(
-          color: TamgaUiTokens.glassSurfaceStrong,
+          color: TamgaUiTokens.glassSurfaceFor(context, strong: true),
           border: Border(
-            top: BorderSide(color: TamgaUiTokens.tealBright.withValues(alpha: .16)),
+            top: BorderSide(
+              color: Theme.of(context).colorScheme.primary.withValues(alpha: .26),
+            ),
           ),
         ),
         child: const Text(
@@ -1356,10 +1368,7 @@ class _State extends ConsumerState<BrowsePage> {
           !_previewFullscreen && section == Section.live ? _liveHintBar() : null,
       body: CinemaBackdrop(
        child: PopScope<void>(
-        canPop: !_previewFullscreen &&
-            (_leftPreviewFullscreenAt == null ||
-                DateTime.now().difference(_leftPreviewFullscreenAt!) >
-                    const Duration(milliseconds: 650)),
+        canPop: !_previewFullscreen && !_recentFullscreenExit,
         onPopInvokedWithResult: (didPop, _) {
           if (!didPop && _previewFullscreen) {
             _leavePreviewFullscreen();
@@ -1375,7 +1384,7 @@ class _State extends ConsumerState<BrowsePage> {
                 ? Row(children: [
                     Container(
                       width: 240,
-                      color: TamgaUiTokens.glassSurface.withValues(alpha: .6),
+                      color: TamgaUiTokens.glassSurfaceFor(context).withValues(alpha: .68),
                       child: _railView(inDrawer: false),
                     ),
                     const VerticalDivider(width: 1),
@@ -1403,6 +1412,7 @@ class _State extends ConsumerState<BrowsePage> {
   @override
   void dispose() {
     _previewHide.cancel();
+    _fullscreenExitTimer?.cancel();
     _previewGeneration++;
     final controller = _previewController;
     if (controller != null) unawaited(controller.dispose());
@@ -1439,6 +1449,7 @@ class _CategoryRailTileState extends State<_CategoryRailTile> {
 
   @override
   Widget build(BuildContext context) {
+    final accent = Theme.of(context).colorScheme.primary;
     final reduceMotion = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
     final duration = reduceMotion ? Duration.zero : TamgaUiTokens.focusAnimation;
     return Padding(
@@ -1448,17 +1459,17 @@ class _CategoryRailTileState extends State<_CategoryRailTile> {
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(10),
           color: _focused
-              ? TamgaUiTokens.focusAmber.withValues(alpha: .24)
+              ? TamgaUiTokens.focusAmber.withValues(alpha: .26)
               : widget.selected
-                  ? TamgaUiTokens.tealBright.withValues(alpha: .16)
+                  ? accent.withValues(alpha: .22)
                   : Colors.transparent,
           border: Border.all(
             color: _focused
                 ? TamgaUiTokens.focusAmber
                 : widget.selected
-                    ? TamgaUiTokens.tealBright.withValues(alpha: .55)
+                    ? accent.withValues(alpha: .72)
                     : Colors.transparent,
-            width: _focused ? 2.6 : 1.2,
+            width: _focused ? 2.6 : 1.3,
           ),
           boxShadow: _focused
               ? [
@@ -1503,7 +1514,7 @@ class _CategoryRailTileState extends State<_CategoryRailTile> {
                       color: _focused
                           ? TamgaUiTokens.focusAmber
                           : widget.selected
-                              ? TamgaUiTokens.tealBright
+                              ? accent
                               : Colors.transparent,
                       borderRadius: BorderRadius.circular(2),
                     ),
@@ -1514,7 +1525,7 @@ class _CategoryRailTileState extends State<_CategoryRailTile> {
                       color: _focused
                           ? TamgaUiTokens.focusAmber
                           : widget.selected
-                              ? TamgaUiTokens.tealBright
+                              ? accent
                               : TamgaUiTokens.textSecondary,
                     ),
                     child: widget.leading,

@@ -18,7 +18,7 @@ import '../player/play_queue.dart';
 /// Yazdıkça filtreleyen global arama: kanal, film, dizi ve yayın rehberi.
 ///
 /// Kumanda Geri davranışı:
-/// - Arama alanı odaktaysa ilk Geri klavyeyi kapatır ve odağı serbest bırakır.
+/// - Arama alanı odaktaysa ilk Geri klavyeyi kapatır ve odağı Geri düğmesine taşır.
 /// - Sonraki Geri HER KOŞULDA bir önceki ekrana döner; kullanıcıyı asla kilitlemez.
 class SearchPage extends ConsumerStatefulWidget {
   const SearchPage({super.key, required this.server});
@@ -31,8 +31,10 @@ class _State extends ConsumerState<SearchPage> {
   late final ContentRepo repo = ref.read(repoProvider);
   final ctl = TextEditingController();
   final FocusNode _inputFocus = FocusNode(debugLabel: 'search-input');
-  final FocusNode _screenFocus = FocusNode(debugLabel: 'search-screen');
+  final FocusNode _backFocus = FocusNode(debugLabel: 'search-back-btn');
+  final FocusNode _scopeFocus = FocusNode(debugLabel: 'search-scope');
   Timer? _debounce;
+  bool _popping = false;
   Map<Section, List<MediaItem>> found = {};
   List<({EpgProgram program, MediaItem channel})> epg = [];
 
@@ -40,6 +42,9 @@ class _State extends ConsumerState<SearchPage> {
   void initState() {
     super.initState();
     _inputFocus.addListener(_onInputFocusChanged);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _inputFocus.requestFocus();
+    });
   }
 
   void _onInputFocusChanged() {
@@ -51,7 +56,8 @@ class _State extends ConsumerState<SearchPage> {
     _debounce?.cancel();
     _inputFocus.removeListener(_onInputFocusChanged);
     _inputFocus.dispose();
-    _screenFocus.dispose();
+    _backFocus.dispose();
+    _scopeFocus.dispose();
     ctl.dispose();
     super.dispose();
   }
@@ -59,8 +65,14 @@ class _State extends ConsumerState<SearchPage> {
   void _releaseInputFocus() {
     _inputFocus.unfocus();
     unawaited(SystemChannels.textInput.invokeMethod<void>('TextInput.hide'));
-    _screenFocus.requestFocus();
+    _backFocus.requestFocus();
     if (mounted) setState(() {});
+  }
+
+  void _popSafely() {
+    if (_popping || !mounted) return;
+    _popping = true;
+    Navigator.of(context).pop();
   }
 
   void _onChanged(String q) {
@@ -112,7 +124,7 @@ class _State extends ConsumerState<SearchPage> {
       _releaseInputFocus();
       return KeyEventResult.handled;
     }
-    Navigator.of(context).maybePop();
+    _popSafely();
     return KeyEventResult.handled;
   }
 
@@ -124,39 +136,38 @@ class _State extends ConsumerState<SearchPage> {
     return PopScope<void>(
       canPop: !_inputFocus.hasFocus,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _inputFocus.hasFocus) {
-          _releaseInputFocus();
+        if (!didPop) {
+          if (_inputFocus.hasFocus) {
+            _releaseInputFocus();
+          } else {
+            _popSafely();
+          }
         }
       },
       child: Focus(
-        focusNode: _screenFocus,
+        focusNode: _scopeFocus,
+        canRequestFocus: false,
         onKeyEvent: _onKeyEvent,
         child: Scaffold(
           extendBodyBehindAppBar: true,
           appBar: AppBar(
             leading: IconButton(
+              focusNode: _backFocus,
               tooltip: 'Geri',
               icon: const Icon(Icons.arrow_back),
-              onPressed: () {
-                if (_inputFocus.hasFocus) {
-                  _releaseInputFocus();
-                } else {
-                  Navigator.of(context).maybePop();
-                }
-              },
+              onPressed: _popSafely,
             ),
             title: TextField(
               key: const Key('search-input-field'),
               controller: ctl,
               focusNode: _inputFocus,
-              autofocus: true,
               textInputAction: TextInputAction.search,
               onSubmitted: (_) => _releaseInputFocus(),
               onChanged: _onChanged,
               decoration: InputDecoration(
                 hintText: 'Kanal, film, dizi veya program ara',
                 filled: true,
-                fillColor: TamgaUiTokens.glassSurface,
+                fillColor: TamgaUiTokens.glassSurfaceFor(context),
                 contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                 suffixIcon: ctl.text.isEmpty
                     ? null

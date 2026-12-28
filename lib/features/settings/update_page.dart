@@ -62,7 +62,7 @@ class _UpdatePageState extends State<UpdatePage> {
         setState(() {
           _status = 'Üzerine güncelleme için "Bilinmeyen uygulamaları yükle" iznini açın.';
         });
-        snack(context, 'Lütfen açılan ekrandan Tamga Play için yükleme iznini verin.');
+        snack(context, 'Lütfen açılan ekrandan Tamga Player için yükleme iznini verin.');
       }
       await _updater.openInstallPermissionSettings();
       return;
@@ -117,7 +117,7 @@ class _UpdatePageState extends State<UpdatePage> {
                   Card(
                     child: ListTile(
                       leading: const Icon(Icons.system_update_outlined),
-                      title: const Text('Tamga Play V$kTamgaVersionName'),
+                      title: const Text('Tamga Player V$kTamgaVersionName'),
                       subtitle: const Text(
                         'Sürüm kodu: $kTamgaVersionCode • Kalıcı release imzası ile '
                         'uygulamayı silmeden üzerine güncelleme desteklenir.',

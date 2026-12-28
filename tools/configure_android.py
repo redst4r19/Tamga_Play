@@ -190,13 +190,13 @@ class TamgaRecordingService : Service() {{
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {{
             val ch = NotificationChannel(
                 CHANNEL_ID,
-                "Tamga Play DVR Kaydi",
+                "Tamga Player DVR Kaydi",
                 NotificationManager.IMPORTANCE_LOW,
             )
             nm.createNotificationChannel(ch)
         }}
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Tamga Play • Kayit aktif")
+            .setContentTitle("Tamga Player • Kayit aktif")
             .setContentText("$channelName kaydediliyor")
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setOngoing(true)
@@ -268,7 +268,7 @@ class TamgaRecordingService : Service() {{
             connectTimeout = 15_000
             readTimeout = 20_000
             instanceFollowRedirects = true
-            setRequestProperty("User-Agent", headers["User-Agent"] ?: "TamgaPlay/1.01")
+            setRequestProperty("User-Agent", headers["User-Agent"] ?: "TamgaPlayer/1.02")
             for ((k, v) in headers) {{
                 setRequestProperty(k, v)
             }}
@@ -923,7 +923,7 @@ tree = ET.parse(p)
 root = tree.getroot()
 app = root.find('application')
 assert app is not None
-app.set(A('label'), 'Tamga Play')
+app.set(A('label'), 'Tamga Player')
 app.set(A('banner'), '@drawable/tamga_tv_banner')
 app.set(A('usesCleartextTraffic'), 'true')  # preserve HTTP IPTV compatibility
 

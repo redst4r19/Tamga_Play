@@ -12,6 +12,7 @@ import '../../core/models.dart';
 import '../../core/playback_engine.dart';
 import '../../core/providers.dart';
 import '../../core/tamga_themes.dart';
+import '../../core/tamga_ui_tokens.dart';
 import '../common/cinema.dart';
 import '../common/pin_dialog.dart';
 import '../common/widgets.dart';
@@ -179,18 +180,20 @@ class _State extends ConsumerState<SettingsPage> {
                       'Bulut DVR uzantısı gelecek sürümde OAuth bağlandığında açılacaktır. Şu an USB/HDD ve yerel kayıt tam aktiftir.',
                     ),
                   ),
-                  SwitchListTile(
-                    secondary: const Icon(Icons.alarm_on_outlined),
-                    title: const Text('Kayıtta ekranı uyandır / Arka planda sessiz kaydet'),
-                    subtitle: const Text(
-                      'Açık: zamanlı kayıtta ekranı uyandırır. Kapalı: arka planda sessiz kaydeder. '
-                      'Not: Fiziksel TV panelini kapatmak Android TV sistem (OEM) izni gerektirdiğinden uygulama süre bitince yalnızca uyandırma kilidini (WakeLock) bırakır.',
+                  _FocusableSettingsFrame(
+                    child: SwitchListTile(
+                      secondary: const Icon(Icons.alarm_on_outlined),
+                      title: const Text('Kayıtta ekranı uyandır / Arka planda sessiz kaydet'),
+                      subtitle: const Text(
+                        'Açık: zamanlı kayıtta ekranı uyandırır. Kapalı: arka planda sessiz kaydeder. '
+                        'Not: Android 12+ cihazlarda "Tam zamanlı alarm" izni kapalıysa sistem esnek zamanlamaya düşer; fiziksel TV panelini kapatmak OEM izni gerektirdiğinden süre bitince yalnızca WakeLock bırakılır.',
+                      ),
+                      value: dvrStorage.wakeScreen,
+                      onChanged: (v) {
+                        dvr.setWakeScreenOnRecord(v);
+                        setState(() {});
+                      },
                     ),
-                    value: dvrStorage.wakeScreen,
-                    onChanged: (v) {
-                      dvr.setWakeScreenOnRecord(v);
-                      setState(() {});
-                    },
                   ),
                   TamgaFocusableTile(
                     leading: const Icon(Icons.video_library_outlined),
@@ -204,83 +207,93 @@ class _State extends ConsumerState<SettingsPage> {
                   ),
                   const Divider(),
                   const CinemaSectionTitle('Oynatma'),
-                  ListTile(
-                    leading: const Icon(Icons.settings_input_component_outlined),
-                    title: const Text('Oynatma motoru'),
-                    subtitle: const Text(
-                      'Otomatik: Android Leanback TV\'lerde Media3, telefonlarda libmpv. '
-                      'Tercih bu cihazda saklanır.',
-                    ),
-                    trailing: DropdownButton<PlaybackEnginePreference>(
-                      value: s.playbackEngine,
-                      items: [
-                        for (final preference in PlaybackEnginePreference.values)
-                          DropdownMenuItem(
-                            value: preference,
-                            child: Text(preference.label),
-                          ),
-                      ],
-                      onChanged: (preference) {
-                        if (preference == null) return;
-                        setState(() => s.playbackEngine = preference);
-                      },
-                    ),
-                  ),
-                  ListTile(
-                    leading: const Icon(Icons.video_settings_outlined),
-                    title: const Text('Video çözümleme modu'),
-                    subtitle: const Text(
-                      'Yalnızca libmpv motorunda geçerlidir. Uyumluluk/Yazılım modu TCL siyah ekranını önlemek için yazılım yüzeyini kullanır.',
-                    ),
-                    trailing: DropdownButton<VideoDecoderMode>(
-                      value: VideoDecoderMode.values.firstWhere(
-                        (m) => m.name == s.read('video_decoder_mode'),
-                        orElse: () => VideoDecoderMode.automatic,
+                  _FocusableSettingsFrame(
+                    child: ListTile(
+                      leading: const Icon(Icons.settings_input_component_outlined),
+                      title: const Text('Oynatma motoru'),
+                      subtitle: const Text(
+                        'Otomatik: Android Leanback TV\'lerde Media3, telefonlarda libmpv. '
+                        'Tercih bu cihazda saklanır.',
                       ),
-                      items: [
-                        for (final m in VideoDecoderMode.values)
-                          DropdownMenuItem(value: m, child: Text(m.label)),
-                      ],
-                      onChanged: (m) {
-                        if (m == null) return;
-                        s.write('video_decoder_mode', m.name);
-                        setState(() {});
-                      },
+                      trailing: DropdownButton<PlaybackEnginePreference>(
+                        value: s.playbackEngine,
+                        items: [
+                          for (final preference in PlaybackEnginePreference.values)
+                            DropdownMenuItem(
+                              value: preference,
+                              child: Text(preference.label),
+                            ),
+                        ],
+                        onChanged: (preference) {
+                          if (preference == null) return;
+                          setState(() => s.playbackEngine = preference);
+                        },
+                      ),
                     ),
                   ),
-                  ListTile(
-                    title: const Text('Görüntü iyileştirme'),
-                    subtitle: const Text(
-                      'Yalnızca libmpv motorunda uygulanır; cihaz zorlanırsa kalite düşürülür.',
-                    ),
-                    trailing: DropdownButton<QualityProfile>(
-                      value: s.quality,
-                      items: [
-                        for (final q in QualityProfile.values)
-                          DropdownMenuItem(value: q, child: Text(q.label)),
-                      ],
-                      onChanged: (q) => setState(() => s.quality = q ?? s.quality),
-                    ),
-                  ),
-                  ListTile(
-                    title: const Text('Canlı yayın biçimi'),
-                    subtitle: const Text('TS çoğu panelde en uyumlu/hafif seçenektir.'),
-                    trailing: DropdownButton<String>(
-                      value: s.liveFormat,
-                      items: const [
-                        DropdownMenuItem(value: 'ts', child: Text('TS')),
-                        DropdownMenuItem(value: 'm3u8', child: Text('M3U8 (HLS)')),
-                      ],
-                      onChanged: (v) => setState(() => s.liveFormat = v ?? 'ts'),
+                  _FocusableSettingsFrame(
+                    child: ListTile(
+                      leading: const Icon(Icons.video_settings_outlined),
+                      title: const Text('Video çözümleme modu'),
+                      subtitle: const Text(
+                        'Yalnızca libmpv motorunda geçerlidir. Uyumluluk/Yazılım modu TCL siyah ekranını önlemek için yazılım yüzeyini kullanır.',
+                      ),
+                      trailing: DropdownButton<VideoDecoderMode>(
+                        value: VideoDecoderMode.values.firstWhere(
+                          (m) => m.name == s.read('video_decoder_mode'),
+                          orElse: () => VideoDecoderMode.automatic,
+                        ),
+                        items: [
+                          for (final m in VideoDecoderMode.values)
+                            DropdownMenuItem(value: m, child: Text(m.label)),
+                        ],
+                        onChanged: (m) {
+                          if (m == null) return;
+                          s.write('video_decoder_mode', m.name);
+                          setState(() {});
+                        },
+                      ),
                     ),
                   ),
-                  SwitchListTile(
-                    title: const Text('Düşük bellek modu'),
-                    subtitle: const Text(
-                      'Büyük Xtream listelerini kategori kategori çeker: daha az RAM, daha uzun süre.',
+                  _FocusableSettingsFrame(
+                    child: ListTile(
+                      title: const Text('Görüntü iyileştirme'),
+                      subtitle: const Text(
+                        'Yalnızca libmpv motorunda uygulanır; cihaz zorlanırsa kalite düşürülür.',
+                      ),
+                      trailing: DropdownButton<QualityProfile>(
+                        value: s.quality,
+                        items: [
+                          for (final q in QualityProfile.values)
+                            DropdownMenuItem(value: q, child: Text(q.label)),
+                        ],
+                        onChanged: (q) => setState(() => s.quality = q ?? s.quality),
+                      ),
                     ),
-                    value: s.lowMemorySync,
-                    onChanged: (v) => setState(() => s.lowMemorySync = v),
+                  ),
+                  _FocusableSettingsFrame(
+                    child: ListTile(
+                      title: const Text('Canlı yayın biçimi'),
+                      subtitle: const Text('TS çoğu panelde en uyumlu/hafif seçenektir.'),
+                      trailing: DropdownButton<String>(
+                        value: s.liveFormat,
+                        items: const [
+                          DropdownMenuItem(value: 'ts', child: Text('TS')),
+                          DropdownMenuItem(value: 'm3u8', child: Text('M3U8 (HLS)')),
+                        ],
+                        onChanged: (v) => setState(() => s.liveFormat = v ?? 'ts'),
+                      ),
+                    ),
+                  ),
+                  _FocusableSettingsFrame(
+                    child: SwitchListTile(
+                      title: const Text('Düşük bellek modu'),
+                      subtitle: const Text(
+                        'Büyük Xtream listelerini kategori kategori çeker: daha az RAM, daha uzun süre.',
+                      ),
+                      value: s.lowMemorySync,
+                      onChanged: (v) => setState(() => s.lowMemorySync = v),
+                    ),
                   ),
                   const Divider(),
                   const CinemaSectionTitle('Ebeveyn kontrolü'),
@@ -357,6 +370,59 @@ class _State extends ConsumerState<SettingsPage> {
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Dropdown ve Switch satırlarının da TV kumandasında odaklanınca belirgin
+/// kehribar çerçeveyle görünmesini sağlar.
+class _FocusableSettingsFrame extends StatefulWidget {
+  const _FocusableSettingsFrame({required this.child});
+  final Widget child;
+
+  @override
+  State<_FocusableSettingsFrame> createState() => _FocusableSettingsFrameState();
+}
+
+class _FocusableSettingsFrameState extends State<_FocusableSettingsFrame> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = Theme.of(context).colorScheme.primary;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Focus(
+        canRequestFocus: false,
+        onFocusChange: (focused) {
+          if (mounted) setState(() => _focused = focused);
+        },
+        child: AnimatedContainer(
+          duration: TamgaUiTokens.focusAnimation,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            color: _focused
+                ? TamgaUiTokens.focusAmber.withValues(alpha: .20)
+                : Theme.of(context).cardTheme.color ??
+                    TamgaUiTokens.glassSurfaceFor(context),
+            border: Border.all(
+              color: _focused
+                  ? TamgaUiTokens.focusAmber
+                  : accent.withValues(alpha: .24),
+              width: _focused ? 2.6 : 1.0,
+            ),
+            boxShadow: _focused
+                ? [
+                    BoxShadow(
+                      color: TamgaUiTokens.focusAmber.withValues(alpha: .32),
+                      blurRadius: 12,
+                    ),
+                  ]
+                : null,
+          ),
+          child: widget.child,
         ),
       ),
     );

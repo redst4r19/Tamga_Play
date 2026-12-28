@@ -56,7 +56,7 @@ class HomePage extends ConsumerWidget {
         final profile = repo.activeProfile();
         return Scaffold(
           appBar: AppBar(
-            title: Text('Tamga Play • ${server.name}'),
+            title: Text('Tamga Player • ${server.name}'),
             actions: [
               TextButton.icon(
                 onPressed: () => go(const FamilyProfilesPage()),

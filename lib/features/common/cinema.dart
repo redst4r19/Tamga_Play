@@ -3,8 +3,9 @@ import 'package:flutter/material.dart';
 import '../../core/tamga_themes.dart';
 import '../../core/tamga_ui_tokens.dart';
 
-/// Shared cinematic surface: deep obsidian base with primary/secondary radial glows
-/// and subtle emblem watermark for Special Collection themes.
+/// Shared cinematic surface: deep obsidian or themed base with strong dual-tone
+/// radial glows, subtle top accent ribbon, and heraldic emblem watermark for
+/// Special Collection themes.
 class CinemaBackdrop extends StatelessWidget {
   const CinemaBackdrop({super.key, required this.child});
   final Widget child;
@@ -14,15 +15,16 @@ class CinemaBackdrop extends StatelessWidget {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final palette = currentTamgaPalette();
+    final isSpecial = palette.isPremiumCollection;
     final topGlow = isDark
         ? Color.alphaBlend(
-            palette.accent.withValues(alpha: palette.isPremiumCollection ? .26 : .22),
+            palette.accent.withValues(alpha: isSpecial ? .38 : .24),
             palette.background,
           )
-        : palette.accent.withValues(alpha: .18);
+        : palette.accent.withValues(alpha: .22);
     final secondaryGlow = palette.effectiveSecondary
-        .withValues(alpha: isDark ? (palette.isPremiumCollection ? .22 : .14) : .09);
-    final emblemPath = palette.isPremiumCollection ? palette.emblemAssetPath : null;
+        .withValues(alpha: isDark ? (isSpecial ? .36 : .16) : .12);
+    final emblemPath = isSpecial ? palette.emblemAssetPath : null;
 
     return Stack(
       fit: StackFit.expand,
@@ -44,7 +46,7 @@ class CinemaBackdrop extends StatelessWidget {
             decoration: BoxDecoration(
               gradient: RadialGradient(
                 center: const Alignment(0.95, 0.95),
-                radius: 1.2,
+                radius: 1.25,
                 colors: [
                   secondaryGlow,
                   Colors.transparent,
@@ -53,17 +55,37 @@ class CinemaBackdrop extends StatelessWidget {
             ),
           ),
         ),
+        if (isSpecial)
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: IgnorePointer(
+              child: Container(
+                height: 3,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [
+                      palette.accent.withValues(alpha: .90),
+                      palette.effectiveSecondary.withValues(alpha: .90),
+                      palette.accent.withValues(alpha: .90),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
         if (emblemPath != null)
           Positioned(
-            right: -12,
-            bottom: -12,
+            right: -8,
+            bottom: -8,
             child: IgnorePointer(
               child: Opacity(
-                opacity: 0.065,
+                opacity: 0.12,
                 child: Image.asset(
                   emblemPath,
-                  width: 240,
-                  height: 240,
+                  width: 260,
+                  height: 260,
                   fit: BoxFit.contain,
                   errorBuilder: (_, __, ___) => const SizedBox.shrink(),
                 ),
@@ -76,7 +98,7 @@ class CinemaBackdrop extends StatelessWidget {
   }
 }
 
-/// Focusable tile with high-contrast amber TV focus ring and glass surface.
+/// Focusable tile with high-contrast amber TV focus ring and theme-tinted glass surface.
 class CinemaTile extends StatefulWidget {
   const CinemaTile({
     super.key,
@@ -106,9 +128,14 @@ class _CinemaTileState extends State<CinemaTile> {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final text = theme.textTheme;
+    final palette = currentTamgaPalette();
     final isDark = theme.brightness == Brightness.dark;
+    final isSpecial = palette.isPremiumCollection;
     final reduceMotion = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
     final anim = reduceMotion ? Duration.zero : TamgaUiTokens.focusAnimation;
+    final baseGlass = TamgaUiTokens.glassSurfaceFor(context);
+    final baseGlassStrong = TamgaUiTokens.glassSurfaceFor(context, strong: true);
+
     return AnimatedScale(
       scale: _focused ? 1.04 : 1,
       duration: anim,
@@ -119,18 +146,25 @@ class _CinemaTileState extends State<CinemaTile> {
           border: Border.all(
             color: _focused
                 ? TamgaUiTokens.focusAmber
-                : scheme.primary.withValues(alpha: .18),
-            width: _focused ? TamgaUiTokens.focusBorderWidth : 1,
+                : scheme.primary.withValues(alpha: isSpecial ? .46 : .24),
+            width: _focused ? TamgaUiTokens.focusBorderWidth : (isSpecial ? 1.4 : 1),
           ),
           boxShadow: _focused
               ? [
                   BoxShadow(
-                    color: TamgaUiTokens.focusAmber.withValues(alpha: .35),
+                    color: TamgaUiTokens.focusAmber.withValues(alpha: .40),
                     blurRadius: 16,
                     spreadRadius: 1,
                   ),
                 ]
-              : null,
+              : (isSpecial
+                  ? [
+                      BoxShadow(
+                        color: palette.effectiveSecondary.withValues(alpha: .20),
+                        blurRadius: 12,
+                      ),
+                    ]
+                  : null),
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
@@ -138,13 +172,17 @@ class _CinemaTileState extends State<CinemaTile> {
                 ? [
                     Color.alphaBlend(
                       (_focused ? TamgaUiTokens.focusAmber : scheme.primary)
-                          .withValues(alpha: _focused ? .18 : .12),
-                      TamgaUiTokens.glassSurface,
+                          .withValues(alpha: _focused ? .24 : (isSpecial ? .22 : .14)),
+                      baseGlass,
                     ),
-                    TamgaUiTokens.glassSurfaceStrong,
+                    Color.alphaBlend(
+                      palette.effectiveSecondary
+                          .withValues(alpha: isSpecial ? .22 : .08),
+                      baseGlassStrong,
+                    ),
                   ]
                 : [
-                    scheme.primary.withValues(alpha: _focused ? .22 : .10),
+                    scheme.primary.withValues(alpha: _focused ? .22 : .12),
                     scheme.surface,
                   ],
           ),
@@ -203,31 +241,41 @@ class CinemaSectionTitle extends StatelessWidget {
   final String text;
 
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
-        child: Row(
-          children: [
-            Container(
-              width: 4,
-              height: 20,
-              margin: const EdgeInsets.only(right: 10),
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.primary,
-                borderRadius: BorderRadius.circular(2),
+  Widget build(BuildContext context) {
+    final palette = currentTamgaPalette();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
+      child: Row(
+        children: [
+          Container(
+            width: 5,
+            height: 22,
+            margin: const EdgeInsets.only(right: 10),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Theme.of(context).colorScheme.primary,
+                  palette.effectiveSecondary,
+                ],
               ),
+              borderRadius: BorderRadius.circular(3),
             ),
-            Expanded(
-              child: Text(
-                text,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context)
-                    .textTheme
-                    .titleLarge
-                    ?.copyWith(fontWeight: FontWeight.w800),
-              ),
+          ),
+          Expanded(
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context)
+                  .textTheme
+                  .titleLarge
+                  ?.copyWith(fontWeight: FontWeight.w800),
             ),
-          ],
-        ),
-      );
+          ),
+        ],
+      ),
+    );
+  }
 }

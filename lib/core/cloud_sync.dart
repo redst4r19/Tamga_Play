@@ -154,7 +154,7 @@ class CloudSyncException implements Exception {
 /// Kullanıcının kendi bulut hesabı üzerinden isteğe bağlı veri eşitleme.
 ///
 /// ÖNEMLİ:
-/// - Tamga Play kendi bulut depolama sunucusunu barındırmaz.
+/// - Tamga Player kendi bulut depolama sunucusunu barındırmaz.
 /// - IPTV sağlayıcı şifreleri varsayılan olarak ASLA buluta gönderilmez.
 /// - Bulut bağlantısı olmasa bile uygulama tamamen çalışır.
 class CloudSyncService {
@@ -327,7 +327,7 @@ class CloudSyncService {
 
     return {
       'schemaVersion': schemaVersion,
-      'app': 'Tamga Play',
+      'app': 'Tamga Player',
       'includesProviderPasswords': false,
       'updatedAt': DateTime.now().toUtc().toIso8601String(),
       'profiles': [

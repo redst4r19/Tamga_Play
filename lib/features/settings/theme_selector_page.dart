@@ -74,7 +74,10 @@ class _ThemeSelectorPageState extends ConsumerState<ThemeSelectorPage> {
 
     return Container(
       padding: EdgeInsets.all(compact ? 12 : 16),
-      decoration: TamgaUiTokens.glassPanel(surfaceColor: TamgaUiTokens.glassSurfaceStrong),
+      decoration: TamgaUiTokens.glassPanel(
+        context: context,
+        surfaceColor: TamgaUiTokens.glassSurfaceFor(context, strong: true),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,

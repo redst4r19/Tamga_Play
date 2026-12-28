@@ -157,7 +157,7 @@ class _CloudSyncPageState extends ConsumerState<CloudSyncPage> {
                       leading: Icon(Icons.verified_user_outlined),
                       title: Text('Kendi bulut hesabınız — şifreler paylaşılmaz'),
                       subtitle: Text(
-                        'Tamga Play kendi bulut depolama hizmetini çalıştırmaz. '
+                        'Tamga Player kendi bulut depolama hizmetini çalıştırmaz. '
                         'Yalnızca favoriler, izleme ilerlemesi, tema tercihleri, profiller '
                         've uygulama ayarları eşitlenir; IPTV sağlayıcı şifreleri buluta gönderilmez.',
                       ),

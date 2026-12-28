@@ -31,7 +31,7 @@ class _IptvAppState extends ConsumerState<IptvApp> {
   Widget build(BuildContext context) => ValueListenableBuilder<int>(
         valueListenable: tamgaThemeIndex,
         builder: (context, selected, _) => MaterialApp(
-          title: 'Tamga Play',
+          title: 'Tamga Player',
           debugShowCheckedModeBanner: false,
           builder: (context, child) => BackKeyRepeatScope(child: child!),
           theme: tamgaTheme(selected).copyWith(
@@ -174,7 +174,7 @@ class _TamgaSplashState extends State<TamgaSplash> {
                 ),
                 const SizedBox(height: 22),
                 Text(
-                  'TAMGA PLAY',
+                  'TAMGA PLAYER',
                   style: TextStyle(
                     fontSize: 30,
                     fontWeight: FontWeight.w900,
@@ -190,7 +190,7 @@ class _TamgaSplashState extends State<TamgaSplash> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'V1.01',
+                  'V1.02',
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w700,

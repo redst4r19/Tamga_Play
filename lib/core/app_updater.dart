@@ -6,8 +6,8 @@ import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
-const String kTamgaVersionName = '1.01';
-const int kTamgaVersionCode = 22;
+const String kTamgaVersionName = '1.02';
+const int kTamgaVersionCode = 23;
 const String kGitHubOwner = 'redst4r19';
 const String kGitHubRepo = 'Tamga_Play';
 
@@ -80,7 +80,7 @@ class AppUpdaterService {
   }) async {
     final headers = const {
       'Accept': 'application/vnd.github+json',
-      'User-Agent': 'TamgaPlay/$kTamgaVersionName',
+      'User-Agent': 'TamgaPlayer/$kTamgaVersionName',
     };
     http.Response res = await _client.get(
       Uri.parse('https://api.github.com/repos/$owner/$repo/releases/latest'),
@@ -139,7 +139,7 @@ class AppUpdaterService {
       releaseName: name.isEmpty ? tag : name,
       notes: notes,
       apkUrl: apkUrl,
-      apkFileName: (apkAsset['name'] as String?) ?? 'Tamga-Play-Update.apk',
+      apkFileName: (apkAsset['name'] as String?) ?? 'Tamga-Player-Update.apk',
       apkSizeBytes: (apkAsset['size'] as int?) ?? 0,
       htmlUrl: htmlUrl,
       isNewer: isNewer,
@@ -159,7 +159,7 @@ class AppUpdaterService {
     final outFile = File(p.join(updatesDir.path, safeName));
 
     final request = http.Request('GET', Uri.parse(info.apkUrl))
-      ..headers['User-Agent'] = 'TamgaPlay/$kTamgaVersionName';
+      ..headers['User-Agent'] = 'TamgaPlayer/$kTamgaVersionName';
     final streamed = await _client.send(request);
     if (streamed.statusCode < 200 || streamed.statusCode >= 300) {
       throw AppUpdaterException('APK indirilemedi (HTTP ${streamed.statusCode}).');

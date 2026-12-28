@@ -98,7 +98,7 @@ class _LaunchHomePageState extends ConsumerState<LaunchHomePage> {
     return Scaffold(
       extendBodyBehindAppBar: true,
       appBar: AppBar(
-        title: const Text('Tamga Play'),
+        title: const Text('Tamga Player'),
         actions: [
           TextButton.icon(
             onPressed: _openProfiles,
@@ -126,7 +126,7 @@ class _LaunchHomePageState extends ConsumerState<LaunchHomePage> {
                   size: 72, color: Theme.of(context).colorScheme.primary),
               const SizedBox(height: 8),
               Text(
-                'Tamga Play',
+                'Tamga Player',
                 style: Theme.of(context)
                     .textTheme
                     .headlineMedium

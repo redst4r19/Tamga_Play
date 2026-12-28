@@ -16,6 +16,7 @@ import 'package:iptv_player/core/settings.dart';
 import 'package:iptv_player/core/tamga_themes.dart';
 import 'package:iptv_player/core/tamga_ui_tokens.dart';
 import 'package:iptv_player/core/util/back_key_latch.dart';
+import 'package:iptv_player/core/util/playback_seek.dart';
 import 'package:iptv_player/data/catalog_writer.dart';
 import 'package:iptv_player/data/content_repository.dart';
 import 'package:iptv_player/features/common/cinema.dart';
@@ -24,6 +25,7 @@ import 'package:iptv_player/features/discover/discover_page.dart';
 import 'package:iptv_player/features/browse/browse_page.dart';
 import 'package:iptv_player/features/home/home_page.dart';
 import 'package:iptv_player/features/player/player_service.dart';
+import 'package:iptv_player/features/player/remote_timeline.dart';
 import 'package:iptv_player/features/search/search_page.dart';
 import 'package:iptv_player/features/settings/backup_service.dart';
 import 'package:iptv_player/features/settings/theme_selector_page.dart';
@@ -907,5 +909,54 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(SearchPage), findsNothing);
     expect(find.text('Aramaya Git'), findsOneWidget);
+  });
+
+  testWidgets('RemoteTimeline spans full width without Material Slider artifacts',
+      (tester) async {
+    final scrub = TimelineScrub();
+    await tester.pumpWidget(MaterialApp(
+      theme: tamgaTheme(0),
+      home: Scaffold(
+        body: Center(
+          child: SizedBox(
+            width: 800,
+            height: 48,
+            child: RemoteTimeline(
+              position: const Duration(minutes: 12),
+              duration: const Duration(minutes: 45),
+              scrub: scrub,
+              onScrubChanged: () {},
+              onSeek: (_) {},
+              onInteraction: () {},
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.pump();
+
+    expect(find.byType(Slider), findsNothing);
+    final trackBox = tester.getSize(find.byKey(const Key('remote-timeline-track')));
+    // Track should occupy >75% of the 800px bar (fixing the old ~42% narrow layout).
+    expect(trackBox.width, greaterThan(600));
+  });
+
+  test('SettingsStore persists preferred AspectMode and Special Collection themes tint surfaces',
+      () {
+    final db = AppDb.openAt(':memory:');
+    try {
+      final settings = SettingsStore(db);
+      expect(settings.aspectMode, AspectMode.fit);
+      settings.aspectMode = AspectMode.zoom;
+      expect(settings.aspectMode, AspectMode.zoom);
+
+      final defaultTheme = tamgaTheme(0);
+      final lionTheme = tamgaTheme(10); // Altın Aslan
+      expect(lionTheme.colorScheme.primary, const Color(0xFFFACC15));
+      expect(lionTheme.colorScheme.secondary, const Color(0xFFDC2626));
+      expect(lionTheme.cardTheme.color, isNot(equals(defaultTheme.cardTheme.color)));
+    } finally {
+      db.dispose();
+    }
   });
 }

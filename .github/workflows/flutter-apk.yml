@@ -1,4 +1,4 @@
-name: Tamga Play APK and AAB Build
+name: Tamga Player APK and AAB Build
 
 on:
   workflow_dispatch:
@@ -8,9 +8,10 @@ on:
       - redst4r19-tamga-play-v1-4
       - tamga-play-v2-0
       - tamga-play-v1.01
+      - tamga-player-v1.02
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -129,7 +130,9 @@ jobs:
       - name: Build release APK
         shell: bash
         run: |
-          if [ "$GITHUB_REF_NAME" = "tamga-play-v1.01" ]; then
+          if [ "$GITHUB_REF_NAME" = "tamga-player-v1.02" ]; then
+            flutter build apk --release --build-name=1.02 --build-number=23
+          elif [ "$GITHUB_REF_NAME" = "tamga-play-v1.01" ]; then
             flutter build apk --release --build-name=1.01 --build-number=22
           else
             flutter build apk --release
@@ -138,7 +141,9 @@ jobs:
       - name: Build Google Play Android App Bundle
         shell: bash
         run: |
-          if [ "$GITHUB_REF_NAME" = "tamga-play-v1.01" ]; then
+          if [ "$GITHUB_REF_NAME" = "tamga-player-v1.02" ]; then
+            flutter build appbundle --release --build-name=1.02 --build-number=23
+          elif [ "$GITHUB_REF_NAME" = "tamga-play-v1.01" ]; then
             flutter build appbundle --release --build-name=1.01 --build-number=22
           else
             flutter build appbundle --release
@@ -164,7 +169,12 @@ jobs:
               exit 1
             fi
           }
-          require_line "application-label:'Tamga Play'" diagnostics/badging.txt
+          if [ "$GITHUB_REF_NAME" = "tamga-player-v1.02" ]; then
+            APP_LABEL="Tamga Player"
+          else
+            APP_LABEL="Tamga Play"
+          fi
+          require_line "application-label:'$APP_LABEL'" diagnostics/badging.txt
           require_line "package: name='com.example.iptv_player'" diagnostics/badging.txt
           require_line "launchable-activity:" diagnostics/badging.txt
           require_line "leanback-launchable-activity:" diagnostics/badging.txt
@@ -174,6 +184,10 @@ jobs:
             require_line "versionCode='14'" diagnostics/badging.txt
             require_line "versionName='1.3.0'" diagnostics/badging.txt
             APK_NAME=Tamga-Play-V1.3.apk
+          elif [ "$GITHUB_REF_NAME" = "tamga-player-v1.02" ]; then
+            require_line "versionCode='23'" diagnostics/badging.txt
+            require_line "versionName='1.02'" diagnostics/badging.txt
+            APK_NAME=Tamga-Player-V1.02.apk
           elif [ "$GITHUB_REF_NAME" = "tamga-play-v1.01" ]; then
             require_line "versionCode='22'" diagnostics/badging.txt
             require_line "versionName='1.01'" diagnostics/badging.txt
@@ -188,7 +202,7 @@ jobs:
             APK_NAME=Tamga-Play-V1.5.2.apk
           fi
           grep -Eq 'LEANBACK_LAUNCHER|LAUNCHER' diagnostics/manifest.txt
-          application_line=$(grep -F "application: label='Tamga Play' " diagnostics/badging.txt)
+          application_line=$(grep -F "application: label='$APP_LABEL' " diagnostics/badging.txt)
           icon_path=$(sed -nE "s/.* icon='([^']+)'.*/\1/p" <<< "$application_line")
           banner_path=$(sed -nE "s/.* banner='([^']+)'.*/\1/p" <<< "$application_line")
           test -n "$icon_path"
@@ -268,8 +282,8 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Tamga-Play-${{ github.ref_name == 'tamga-play-v1.3' && 'V1.3' || (github.ref_name == 'tamga-play-v1.01' && 'V1.01' || (github.ref_name == 'tamga-play-v2-0' && 'V2.0' || 'V1.5.2')) }}-APK
-          path: release/Tamga-Play-V*.apk
+          name: ${{ github.ref_name == 'tamga-player-v1.02' && 'Tamga-Player-V1.02-APK' || (github.ref_name == 'tamga-play-v1.3' && 'Tamga-Play-V1.3-APK' || (github.ref_name == 'tamga-play-v1.01' && 'Tamga-Play-V1.01-APK' || (github.ref_name == 'tamga-play-v2-0' && 'Tamga-Play-V2.0-APK' || 'Tamga-Play-V1.5.2-APK'))) }}
+          path: release/Tamga-Play*-V*.apk
           if-no-files-found: error
           retention-days: 30
 
@@ -290,3 +304,30 @@ jobs:
           path: diagnostics/
           if-no-files-found: warn
           retention-days: 30
+
+      - name: Publish GitHub Release v1.02
+        if: github.ref_name == 'tamga-player-v1.02'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          APK_FILE="release/Tamga-Player-V1.02.apk"
+          test -f "$APK_FILE"
+          NOTES="Tamga Player V1.02 (versionCode 23)
+
+          Yenilikler ve Duzeltmeler:
+          - Uygulama adi tum alanlarda Tamga Player olarak guncellendi (ayni applicationId ve kalici release imzasi ile V1.01 uzerine silmeden guncellenebilir).
+          - Kategori, oynatici ve arama ekranlarinda kumanda Geri tusu kilitlenme sorunlari giderildi.
+          - Oynatici zaman cizgisi (RemoteTimeline) tam genislikte ve sifir Slider artigi birakacak sekilde yeniden tasarlandi; tum butonlarda (PopupMenuButton dahil) net odak cercevesi eklendi.
+          - Ozel Koleksiyon (hayvan/renk) temalarinin renkleri tum kart, bar ve arka planlarda belirginlestirildi.
+          - Canli TV hizli kanal degistirme banner'i, kayitli goruntu orani tercihi ve Ayarlar ekraninda tam TV odak kapsami eklendi."
+          if gh release view v1.02 >/dev/null 2>&1; then
+            gh release edit v1.02 --title "Tamga Player V1.02" --notes "$NOTES"
+            gh release upload v1.02 "$APK_FILE" --clobber
+          else
+            gh release create v1.02 "$APK_FILE" \
+              --target "$GITHUB_SHA" \
+              --title "Tamga Player V1.02" \
+              --notes "$NOTES"
+          fi

@@ -32,12 +32,16 @@ class BackKeyLatch {
 }
 
 /// Consumes held-key repeats after the original route may have been popped.
-/// Auto-releases if a KeyUpEvent was swallowed by Android IME or a system dialog.
+/// Auto-releases rapidly if a KeyUpEvent was swallowed by Android IME or a
+/// PlatformView so intentional Back presses are never trapped.
 class BackKeyRepeatGuard {
+  BackKeyRepeatGuard({DateTime Function()? clock}) : _clock = clock ?? DateTime.now;
+
+  final DateTime Function() _clock;
   bool _pressed = false;
   DateTime? _pressedAt;
 
-  static const _staleRelease = Duration(milliseconds: 550);
+  static const _bounceRelease = Duration(milliseconds: 240);
 
   KeyEventResult handle(KeyEvent event) {
     final isBack = event.logicalKey == LogicalKeyboardKey.escape ||
@@ -52,10 +56,10 @@ class BackKeyRepeatGuard {
       return KeyEventResult.handled;
     }
     if (event is KeyDownEvent) {
-      final now = DateTime.now();
+      final now = _clock();
       if (_pressed &&
           _pressedAt != null &&
-          now.difference(_pressedAt!) < _staleRelease) {
+          now.difference(_pressedAt!) < _bounceRelease) {
         return KeyEventResult.handled;
       }
       _pressed = true;

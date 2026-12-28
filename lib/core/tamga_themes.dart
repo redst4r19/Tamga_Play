@@ -186,10 +186,23 @@ ThemeData tamgaTheme(int index) {
   final primaryText = p.light ? const Color(0xFF0F172A) : TamgaUiTokens.textPrimary;
   final secondaryText = p.light ? const Color(0xFF475569) : const Color(0xFFCBD5E1);
   final cardBg = p.light
-      ? Color.alphaBlend(p.accent.withValues(alpha: .10), p.background)
+      ? Color.alphaBlend(p.accent.withValues(alpha: .12), p.background)
       : (clamped == 0
           ? TamgaUiTokens.glassSurface
-          : Color.alphaBlend(p.accent.withValues(alpha: .16), p.background));
+          : Color.alphaBlend(
+              p.effectiveSecondary.withValues(alpha: p.isPremiumCollection ? .20 : .08),
+              Color.alphaBlend(
+                p.accent.withValues(alpha: p.isPremiumCollection ? .16 : .14),
+                p.background,
+              ),
+            ));
+
+  final dialogBg = p.light
+      ? Colors.white
+      : Color.alphaBlend(
+          p.effectiveSecondary.withValues(alpha: p.isPremiumCollection ? .16 : .06),
+          Color.alphaBlend(p.accent.withValues(alpha: .10), p.background),
+        );
 
   final baseScheme = ColorScheme.fromSeed(
     seedColor: p.accent,
@@ -240,10 +253,13 @@ ThemeData tamgaTheme(int index) {
       linearTrackColor: p.light ? Colors.black12 : Colors.white12,
     ),
     dialogTheme: DialogThemeData(
-      backgroundColor: p.light ? Colors.white : TamgaUiTokens.glassSurfaceStrong,
+      backgroundColor: dialogBg,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: p.accent.withValues(alpha: .32), width: 1.2),
+        side: BorderSide(
+          color: p.accent.withValues(alpha: p.isPremiumCollection ? .55 : .36),
+          width: p.isPremiumCollection ? 1.6 : 1.2,
+        ),
       ),
       titleTextStyle: TextStyle(
         fontSize: 20,
@@ -251,8 +267,19 @@ ThemeData tamgaTheme(int index) {
         color: primaryText,
       ),
     ),
+    switchTheme: SwitchThemeData(
+      thumbColor: WidgetStateProperty.resolveWith((states) =>
+          states.contains(WidgetState.selected) ? p.accent : null),
+      trackColor: WidgetStateProperty.resolveWith((states) =>
+          states.contains(WidgetState.selected)
+              ? p.effectiveSecondary.withValues(alpha: .55)
+              : null),
+    ),
     appBarTheme: AppBarTheme(
-      backgroundColor: Colors.transparent,
+      backgroundColor: p.isPremiumCollection
+          ? Color.alphaBlend(p.effectiveSecondary.withValues(alpha: .18), p.background)
+              .withValues(alpha: .72)
+          : Colors.transparent,
       elevation: 0,
       scrolledUnderElevation: 0,
       centerTitle: false,
@@ -268,7 +295,10 @@ ThemeData tamgaTheme(int index) {
       color: cardBg,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(TamgaUiTokens.panelRadius),
-        side: BorderSide(color: p.accent.withValues(alpha: .24)),
+        side: BorderSide(
+          color: p.accent.withValues(alpha: p.isPremiumCollection ? .42 : .26),
+          width: p.isPremiumCollection ? 1.3 : 1.0,
+        ),
       ),
     ),
     iconButtonTheme: IconButtonThemeData(

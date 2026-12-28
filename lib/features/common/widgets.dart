@@ -245,7 +245,7 @@ class NowNextBar extends StatelessWidget {
           child: LinearProgressIndicator(
             value: p[0].progress(nowSec),
             minHeight: 3,
-            color: TamgaUiTokens.tealBright,
+            color: Theme.of(context).colorScheme.primary,
             backgroundColor: Colors.white12,
           ),
         ),
@@ -313,16 +313,16 @@ class _TamgaFocusableTileState extends State<TamgaFocusableTile> {
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(12),
           color: _focused
-              ? TamgaUiTokens.focusAmber.withValues(alpha: .22)
+              ? TamgaUiTokens.focusAmber.withValues(alpha: .24)
               : widget.selected
-                  ? accent.withValues(alpha: .16)
-                  : theme.cardTheme.color ?? TamgaUiTokens.glassSurface,
+                  ? accent.withValues(alpha: .20)
+                  : theme.cardTheme.color ?? TamgaUiTokens.glassSurfaceFor(context),
           border: Border.all(
             color: _focused
                 ? TamgaUiTokens.focusAmber
                 : widget.selected
-                    ? accent.withValues(alpha: .65)
-                    : accent.withValues(alpha: .20),
+                    ? accent.withValues(alpha: .72)
+                    : accent.withValues(alpha: .26),
             width: _focused ? 2.6 : 1.1,
           ),
           boxShadow: _focused

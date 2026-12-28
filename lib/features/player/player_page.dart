@@ -98,7 +98,10 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
   AspectMode aspect = AspectMode.fit;
   bool controls = true, buffering = false, showNext = false, _showInfoDrawer = false;
   bool _completionHandled = false;
+  bool _quickChannelBanner = false;
+  Timer? _quickBannerTimer;
   String? _activeDvrRecordingId;
+  String? _focusedControlLabel;
   final _backKeyLatch = BackKeyLatch();
   final _deferredResume = DeferredResume();
   final _resumeGuard = ResumeProgressGuard();
@@ -122,6 +125,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
   final _focus = FocusNode();
   final _controlsFocus = FocusNode(debugLabel: 'player-controls');
   final _firstControlFocus = FocusNode(debugLabel: 'player-controls-first');
+  final _timelineFocus = FocusNode(debugLabel: 'player-timeline');
   final _controlsOverlayKey = GlobalKey();
   bool _androidTv = false;
   Size? _media3Viewport;
@@ -165,6 +169,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
     if (_mobile) SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     _setWakelock(true);
     final settings = ref.read(settingsProvider);
+    aspect = settings.aspectMode;
     _enginePreference = settings.playbackEngine;
     _engine = PlaybackEngine.libmpv;
     final decoderName = settings.read('video_decoder_mode');
@@ -906,11 +911,19 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
     }
   }
 
-  void _go(int i) {
+  void _go(int i, {bool quickBanner = false}) {
     if (i < 0 || i >= widget.queue.length) return;
     _saveProgress(force: true);
     _start(i, null);
-    _poke();
+    if (quickBanner && !controls && entry.live) {
+      _quickBannerTimer?.cancel();
+      if (mounted) setState(() => _quickChannelBanner = true);
+      _quickBannerTimer = Timer(const Duration(seconds: 3), () {
+        if (mounted) setState(() => _quickChannelBanner = false);
+      });
+    } else {
+      _poke();
+    }
   }
 
   void _saveProgress({bool force = false}) {
@@ -944,7 +957,13 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
   }
 
   void _poke() {
-    if (!controls && mounted) setState(() => controls = true);
+    _quickBannerTimer?.cancel();
+    if ((!controls || _quickChannelBanner) && mounted) {
+      setState(() {
+        controls = true;
+        _quickChannelBanner = false;
+      });
+    }
     _scheduleHide();
   }
 
@@ -961,8 +980,10 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
 
   void _dismissControls() {
     _hide.cancel();
+    _backKeyLatch.release();
     _adjustingSlider = false;
     _showInfoDrawer = false;
+    _focusedControlLabel = null;
     _scrub.cancel();
     _scrubRepeats = 0;
     _controlPointers.clear();
@@ -971,11 +992,17 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
     _focus.requestFocus();
   }
 
+  void _popPlayer() {
+    if (_popping || !mounted) return;
+    _popping = true;
+    Navigator.of(context).pop();
+  }
+
   bool _allowAndroidBackAction() {
     if (!Platform.isAndroid) return true;
     final now = DateTime.now();
     final last = _lastBackActionAt;
-    if (last != null && now.difference(last) < const Duration(milliseconds: 500)) {
+    if (last != null && now.difference(last) < const Duration(milliseconds: 260)) {
       return false;
     }
     _lastBackActionAt = now;
@@ -1009,9 +1036,8 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
       }
       if (controls) {
         _dismissControls();
-      } else if (!_popping) {
-        _popping = true;
-        Navigator.maybePop(context);
+      } else {
+        _popPlayer();
       }
       return KeyEventResult.handled;
     }
@@ -1045,13 +1071,23 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
     } else if (k == LogicalKeyboardKey.arrowRight || k == LogicalKeyboardKey.mediaFastForward) {
       if (!live) seek(10);
     } else if (k == LogicalKeyboardKey.arrowUp) {
-      live ? _go(index + 1) : volume(5);
+      if (live) {
+        _go(index + 1, quickBanner: !controls);
+        return KeyEventResult.handled;
+      }
+      volume(5);
     } else if (k == LogicalKeyboardKey.arrowDown) {
-      live ? _go(index - 1) : volume(-5);
+      if (live) {
+        _go(index - 1, quickBanner: !controls);
+        return KeyEventResult.handled;
+      }
+      volume(-5);
     } else if (k == LogicalKeyboardKey.pageUp || k == LogicalKeyboardKey.channelUp) {
-      _go(index + 1);
+      _go(index + 1, quickBanner: !controls && live);
+      if (live && !controls) return KeyEventResult.handled;
     } else if (k == LogicalKeyboardKey.pageDown || k == LogicalKeyboardKey.channelDown) {
-      _go(index - 1);
+      _go(index - 1, quickBanner: !controls && live);
+      if (live && !controls) return KeyEventResult.handled;
     } else if (k == LogicalKeyboardKey.keyM) {
       final v = _volume;
       if (v > 0) {
@@ -1231,11 +1267,14 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
     return Scaffold(
       backgroundColor: Colors.black,
       body: PopScope<void>(
-        canPop: !controls && !_showInfoDrawer,
+        canPop: !controls && !_showInfoDrawer && !_scrub.isActive,
         onPopInvokedWithResult: (didPop, _) {
           if (!didPop) {
             if (_showInfoDrawer) {
               setState(() => _showInfoDrawer = false);
+              _poke();
+            } else if (_scrub.isActive) {
+              setState(_scrub.cancel);
               _poke();
             } else if (controls) {
               _dismissControls();
@@ -1276,6 +1315,82 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
                         padding: const EdgeInsets.all(16),
                         child: Text(errorMessage!,
                             style: const TextStyle(color: Colors.white)),
+                      ),
+                    ),
+                  ),
+                if (!controls && _quickChannelBanner && entry.live && _engineChosen)
+                  Positioned(
+                    left: 16,
+                    bottom: 20,
+                    right: 16,
+                    child: Align(
+                      alignment: Alignment.bottomLeft,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 460),
+                        child: Container(
+                          key: const Key('live-quick-channel-banner'),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 10),
+                          decoration: TamgaUiTokens.glassPanel(
+                            context: context,
+                            surfaceColor:
+                                TamgaUiTokens.glassSurfaceFor(context, strong: true),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                margin: const EdgeInsets.only(right: 10),
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 9, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: TamgaUiTokens.focusAmber.withValues(alpha: .22),
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(
+                                    color: TamgaUiTokens.focusAmber,
+                                    width: 1.5,
+                                  ),
+                                ),
+                                child: Text(
+                                  '${index + 1}',
+                                  style: const TextStyle(
+                                    color: TamgaUiTokens.focusAmber,
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 15,
+                                  ),
+                                ),
+                              ),
+                              if (entry.item?.logo != null &&
+                                  entry.item!.logo!.isNotEmpty) ...[
+                                PosterImage(entry.item!.logo,
+                                    size: 34, fit: BoxFit.contain),
+                                const SizedBox(width: 10),
+                              ],
+                              Expanded(
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      entry.title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: TamgaUiTokens.textPrimary,
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 15,
+                                      ),
+                                    ),
+                                    if (entry.item != null) ...[
+                                      const SizedBox(height: 2),
+                                      NowNextBar(repo: repo, item: entry.item!),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -1641,10 +1756,15 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
     List<PopupMenuEntry<T>> items,
     FutureOr<void> Function(T) onSel,
   ) =>
-      PopupMenuButton<T>(
+      _FocusablePlayerMenu<T>(
+        icon: icon,
         tooltip: tip,
-        icon: Icon(icon, color: Colors.white),
-        itemBuilder: (_) => items,
+        items: items,
+        onFocused: (focused) {
+          if (focused && mounted) {
+            setState(() => _focusedControlLabel = tip);
+          }
+        },
         onOpened: () {
           _modalActive = true;
           _hide.cancel();
@@ -1728,12 +1848,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
               visualDensity: VisualDensity.compact,
               tooltip: 'Geri',
               icon: const Icon(Icons.arrow_back, color: Colors.white),
-              onPressed: () {
-                if (!_popping) {
-                  _popping = true;
-                  Navigator.of(context).maybePop();
-                }
-              },
+              onPressed: _popPlayer,
             ),
             ClipRRect(
               borderRadius: BorderRadius.circular(6),
@@ -1783,16 +1898,16 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
               decoration: BoxDecoration(
-                color: TamgaUiTokens.glassSurface,
+                color: TamgaUiTokens.glassSurfaceFor(context),
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(
-                  color: TamgaUiTokens.tealBright.withValues(alpha: .30),
+                  color: Theme.of(context).colorScheme.primary.withValues(alpha: .45),
                 ),
               ),
               child: Text(
                 _usingMedia3 ? 'Media3' : 'libmpv',
-                style: const TextStyle(
-                  color: TamgaUiTokens.tealBright,
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.primary,
                   fontSize: 11,
                   fontWeight: FontWeight.w700,
                 ),
@@ -1832,15 +1947,16 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
         width: width,
         padding: const EdgeInsets.all(14),
         decoration: TamgaUiTokens.glassPanel(
-          surfaceColor: TamgaUiTokens.glassSurfaceStrong,
+          context: context,
+          surfaceColor: TamgaUiTokens.glassSurfaceFor(context, strong: true),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                const Icon(Icons.analytics_outlined,
-                    size: 18, color: TamgaUiTokens.tealBright),
+                Icon(Icons.analytics_outlined,
+                    size: 18, color: Theme.of(context).colorScheme.primary),
                 const SizedBox(width: 8),
                 const Expanded(
                   child: Text(
@@ -2155,7 +2271,10 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
                   checked: mode == aspect,
                   child: Text(mode.label),
                 ),
-            ], (mode) => setState(() => aspect = mode)),
+            ], (mode) {
+              ref.read(settingsProvider).aspectMode = mode;
+              setState(() => aspect = mode);
+            }),
             if (!entry.live && widget.queue.length > 1)
               IconButton(
                 tooltip: 'Bölümler',
@@ -2214,21 +2333,22 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
           ]),
         );
 
+    final accent = Theme.of(context).colorScheme.primary;
     return Padding(
       padding: wide ? const EdgeInsets.fromLTRB(14, 0, 14, 12) : EdgeInsets.zero,
       child: Material(
         key: _controlsOverlayKey,
-        color: TamgaUiTokens.glassSurfaceStrong,
+        color: TamgaUiTokens.glassSurfaceFor(context, strong: true),
         shape: RoundedRectangleBorder(
           borderRadius: wide
               ? BorderRadius.circular(TamgaUiTokens.panelRadius)
               : const BorderRadius.vertical(top: Radius.circular(TamgaUiTokens.panelRadius)),
-          side: BorderSide(color: TamgaUiTokens.tealBright.withValues(alpha: .20)),
+          side: BorderSide(color: accent.withValues(alpha: .36), width: 1.2),
         ),
         child: SafeArea(
           top: false,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 210),
+            constraints: const BoxConstraints(maxHeight: 224),
             child: Theme(
               data: Theme.of(context).copyWith(
                 iconButtonTheme: IconButtonThemeData(
@@ -2298,39 +2418,64 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
                     NowNextBar(repo: repo, item: entry.item!),
                   ],
                   const SizedBox(height: 4),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: TamgaUiTokens.obsidianBg.withValues(alpha: .6),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(
-                            color: TamgaUiTokens.tealBright.withValues(alpha: .55)),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: TamgaUiTokens.obsidianBg.withValues(alpha: .6),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                                color: accent.withValues(alpha: .60)),
+                          ),
+                          child: Row(mainAxisSize: MainAxisSize.min, children: [
+                            Icon(Icons.speed, size: 14, color: accent),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                _infoLine,
+                                key: const Key('playback-info-line'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    color: TamgaUiTokens.textPrimary, fontSize: 12),
+                              ),
+                            ),
+                          ]),
+                        ),
                       ),
-                      child: Row(mainAxisSize: MainAxisSize.min, children: [
-                        const Icon(Icons.speed,
-                            size: 14, color: TamgaUiTokens.tealBright),
-                        const SizedBox(width: 6),
-                        Flexible(
+                      if (_focusedControlLabel != null && wide) ...[
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: TamgaUiTokens.focusAmber.withValues(alpha: .18),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                              color: TamgaUiTokens.focusAmber.withValues(alpha: .7),
+                            ),
+                          ),
                           child: Text(
-                            _infoLine,
-                            key: const Key('playback-info-line'),
+                            _focusedControlLabel!,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
-                                color: TamgaUiTokens.textPrimary, fontSize: 12),
+                              color: TamgaUiTokens.focusAmber,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
-                      ]),
-                    ),
+                      ],
+                    ],
                   ),
                   if (!entry.live && _scrub.isActive)
                     const Text(
                       'Hedef ayarlanıyor: ◀ ▶ değiştir • OK uygula • Geri iptal',
                       style: TextStyle(color: TamgaUiTokens.focusAmber, fontSize: 12),
                     ),
-                  if (!entry.live) SizedBox(height: 40, child: _seekBar()),
+                  if (!entry.live) SizedBox(height: 44, child: _seekBar()),
                   if (entry.live) const SizedBox(height: 4),
                   SizedBox(height: 46, child: actionRow()),
                 ]),
@@ -2344,10 +2489,18 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
 
   Widget _seekBar() {
     Widget build(Duration pos, Duration dur) => RemoteTimeline(
+          focusNode: _timelineFocus,
           position: pos,
           duration: dur,
           scrub: _scrub,
           formatTime: fmtDuration,
+          onFocusChanged: (focused) {
+            if (!mounted) return;
+            setState(() {
+              _focusedControlLabel =
+                  focused ? 'Zaman Çizgisi • ◀ ▶ Sar • OK Git • ▼ Butonlar' : null;
+            });
+          },
           onScrubChanged: () => setState(() {}),
           onSeek: (target) => unawaited(_seek(target)),
           onInteraction: _poke,
@@ -2419,6 +2572,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _hide.cancel();
+    _quickBannerTimer?.cancel();
     _stopSeekableDurationPolling();
     _clearPendingSeek();
     _saveProgress(force: true);
@@ -2430,10 +2584,77 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
     _focus.dispose();
     _controlsFocus.dispose();
     _firstControlFocus.dispose();
+    _timelineFocus.dispose();
     unawaited(_disposeMedia3());
     ps.dispose();
     _setWakelock(false);
     if (_mobile) SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     super.dispose();
+  }
+}
+
+/// TV kumandasında PopupMenuButton düğmelerinin de IconButton ile birebir aynı
+/// kehribar odak çerçevesini ve etiket bildirimini göstermesini sağlar.
+class _FocusablePlayerMenu<T> extends StatefulWidget {
+  const _FocusablePlayerMenu({
+    required this.icon,
+    required this.tooltip,
+    required this.items,
+    required this.onSelected,
+    required this.onOpened,
+    required this.onCanceled,
+    required this.onFocused,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final List<PopupMenuEntry<T>> items;
+  final FutureOr<void> Function(T) onSelected;
+  final VoidCallback onOpened;
+  final VoidCallback onCanceled;
+  final ValueChanged<bool> onFocused;
+
+  @override
+  State<_FocusablePlayerMenu<T>> createState() => _FocusablePlayerMenuState<T>();
+}
+
+class _FocusablePlayerMenuState<T> extends State<_FocusablePlayerMenu<T>> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Focus(
+      canRequestFocus: false,
+      onFocusChange: (f) {
+        if (mounted) setState(() => _focused = f);
+        widget.onFocused(f);
+      },
+      child: PopupMenuButton<T>(
+        tooltip: widget.tooltip,
+        itemBuilder: (_) => widget.items,
+        onOpened: widget.onOpened,
+        onCanceled: widget.onCanceled,
+        onSelected: (v) => widget.onSelected(v),
+        child: AnimatedContainer(
+          duration: TamgaUiTokens.focusAnimation,
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            color: _focused
+                ? TamgaUiTokens.focusAmber.withValues(alpha: .26)
+                : Colors.transparent,
+            border: Border.all(
+              color: _focused ? TamgaUiTokens.focusAmber : Colors.transparent,
+              width: 2.4,
+            ),
+          ),
+          child: Icon(
+            widget.icon,
+            color: _focused ? TamgaUiTokens.focusAmber : Colors.white,
+            size: 22,
+          ),
+        ),
+      ),
+    );
   }
 }
