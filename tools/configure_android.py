@@ -94,9 +94,9 @@ class TamgaRecordingService : Service() {{
         fun createTargetFileUri(context: Context, storageUri: String, channelName: String): String {{
             val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
             val safeName = channelName
-                .replace(Regex("[^A-Za-z0-9_\\- ]"), "")
+                .replace(Regex("[^A-Za-z0-9_ -]"), "")
                 .trim()
-                .replace(Regex("\\s+"), "_")
+                .replace(Regex("\\\\s+"), "_")
                 .ifEmpty {{ "Kanal" }}
                 .take(40)
             val fileName = "Tamga_${{safeName}}_${{stamp}}.ts"
