@@ -288,7 +288,9 @@ class _TimelineTrackPainter extends CustomPainter {
 
     // Konum göstergesi (yalnızca süre biliniyorken çizilir — sıfır artık)
     final thumbRadius = highlighted ? 8.5 : 6.0;
-    final cx = fillWidth.clamp(thumbRadius, math.max(thumbRadius, size.width - thumbRadius));
+    final cx = fillWidth
+        .clamp(thumbRadius, math.max(thumbRadius, size.width - thumbRadius))
+        .toDouble();
     if (highlighted) {
       canvas.drawCircle(
         Offset(cx, cy),
