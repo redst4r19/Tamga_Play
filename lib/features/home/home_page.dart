@@ -10,6 +10,7 @@ import '../common/pin_dialog.dart';
 import '../common/sync_ui.dart';
 import '../diagnostics/connection_diagnostics_page.dart';
 import '../discover/discover_page.dart';
+import '../dvr/recordings_page.dart';
 import '../search/search_page.dart';
 import '../servers/server_select_page.dart';
 import '../settings/family_profiles_page.dart';
@@ -63,6 +64,11 @@ class HomePage extends ConsumerWidget {
                   profile.kidsRestricted ? Icons.child_care : Icons.person_outline,
                 ),
                 label: Text(profile.name),
+              ),
+              IconButton(
+                tooltip: 'Kayıtlar',
+                icon: const Icon(Icons.video_library_outlined),
+                onPressed: () => go(const RecordingsPage()),
               ),
               IconButton(
                 tooltip: 'Ara',

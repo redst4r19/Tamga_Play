@@ -186,19 +186,21 @@ ThemeData tamgaTheme(int index) {
   final primaryText = p.light ? const Color(0xFF0F172A) : TamgaUiTokens.textPrimary;
   final secondaryText = p.light ? const Color(0xFF475569) : const Color(0xFFCBD5E1);
   final cardBg = p.light
-      ? Color.alphaBlend(p.accent.withValues(alpha: .06), p.background)
+      ? Color.alphaBlend(p.accent.withValues(alpha: .10), p.background)
       : (clamped == 0
           ? TamgaUiTokens.glassSurface
-          : Color.alphaBlend(p.accent.withValues(alpha: .10), p.background));
+          : Color.alphaBlend(p.accent.withValues(alpha: .16), p.background));
 
   final baseScheme = ColorScheme.fromSeed(
     seedColor: p.accent,
     brightness: brightness,
     surface: p.background,
   );
-  final scheme = p.secondaryAccent == null
-      ? baseScheme
-      : baseScheme.copyWith(secondary: p.secondaryAccent);
+  final scheme = baseScheme.copyWith(
+    primary: p.accent,
+    secondary: p.effectiveSecondary,
+    surfaceContainerHigh: cardBg,
+  );
 
   final amberFocusSide = WidgetStateProperty.resolveWith<BorderSide?>((states) {
     if (states.contains(WidgetState.focused)) {

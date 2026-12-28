@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/media3_subtitles.dart';
+import '../common/widgets.dart';
 
 /// True when neither a native track nor an external file is displayed.
 bool subtitlesAreOff({
@@ -39,63 +40,66 @@ class SubtitleStudioDialog extends StatelessWidget {
     );
     return SimpleDialog(
       title: const Text('Altyazı Stüdyosu'),
+      contentPadding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
       children: [
         if (tracks.isEmpty)
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
             child: Text(
               bridgeError ??
                   'Bu akışta seçilebilir yazı altyazısı bulunamadı. '
                       'Görüntü tabanlı (bitmap) parçalar bu oynatıcıda listelenmez.',
             ),
           ),
-        ListTile(
+        TamgaFocusableTile(
           key: const ValueKey('subtitle-off'),
           autofocus: off,
+          selected: off,
           leading: Icon(off
               ? Icons.radio_button_checked
               : Icons.radio_button_unchecked),
-          title: const Text('Altyazı kapalı'),
-          subtitle: const Text('Gömülü ve harici altyazıyı kapatır'),
+          title: 'Altyazı kapalı',
+          subtitle: 'Gömülü ve harici altyazıyı kapatır',
           onTap: () => Navigator.pop(context, 'off'),
         ),
         for (final track in tracks)
-          ListTile(
+          TamgaFocusableTile(
             autofocus: !off && track.id == selectedTrackId,
+            selected: !off && selectedTrackId == track.id,
             leading: Icon(!off && selectedTrackId == track.id
                 ? Icons.radio_button_checked
                 : Icons.radio_button_unchecked),
-            title: Text(displayNames[track.id] ?? track.displayName),
-            subtitle: Text(track.mimeType),
+            title: displayNames[track.id] ?? track.displayName,
+            subtitle: track.mimeType,
             onTap: () => Navigator.pop(context, 'track:${track.id}'),
           ),
-        ListTile(
+        TamgaFocusableTile(
           leading: const Icon(Icons.refresh),
-          title: const Text('Altyazı parçalarını yenile'),
+          title: 'Altyazı parçalarını yenile',
           onTap: () => Navigator.pop(context, 'refreshTracks'),
         ),
-        ListTile(
+        TamgaFocusableTile(
           leading: const Icon(Icons.file_open_outlined),
-          title: const Text('Harici SRT/VTT yükle…'),
+          title: 'Harici SRT/VTT yükle…',
           onTap: () => Navigator.pop(context, 'file'),
         ),
         if (hasExternal || selectedTrackId != null)
-          ListTile(
+          TamgaFocusableTile(
             leading: Icon(subtitlesEnabled
                 ? Icons.visibility_off_outlined
                 : Icons.visibility_outlined),
-            title: Text(subtitlesEnabled ? 'Altyazıyı gizle' : 'Altyazıyı göster'),
+            title: subtitlesEnabled ? 'Altyazıyı gizle' : 'Altyazıyı göster',
             onTap: () => Navigator.pop(context, 'toggle'),
           ),
         if (hasExternal)
-          ListTile(
+          TamgaFocusableTile(
             leading: const Icon(Icons.delete_outline),
-            title: const Text('Harici altyazıyı kaldır'),
+            title: 'Harici altyazıyı kaldır',
             onTap: () => Navigator.pop(context, 'clear'),
           ),
-        ListTile(
+        TamgaFocusableTile(
           leading: const Icon(Icons.format_size),
-          title: const Text('Altyazı görünümü…'),
+          title: 'Altyazı görünümü…',
           onTap: () => Navigator.pop(context, 'style'),
         ),
       ],

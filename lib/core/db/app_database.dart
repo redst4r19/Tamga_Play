@@ -111,6 +111,41 @@ class AppDb {
         rethrow;
       }
     }
+    if (v < 7) {
+      db.execute('BEGIN');
+      try {
+        db.execute('''
+          CREATE TABLE IF NOT EXISTS dvr_recordings(
+            id TEXT PRIMARY KEY,
+            channel_name TEXT NOT NULL,
+            stream_url TEXT NOT NULL,
+            file_uri TEXT NOT NULL,
+            started_ts INTEGER NOT NULL,
+            ended_ts INTEGER NOT NULL DEFAULT 0,
+            planned_minutes INTEGER NOT NULL DEFAULT 0,
+            status TEXT NOT NULL DEFAULT 'recording',
+            bytes_written INTEGER NOT NULL DEFAULT 0
+          )
+        ''');
+        db.execute('''
+          CREATE TABLE IF NOT EXISTS dvr_schedules(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            channel_name TEXT NOT NULL,
+            stream_url TEXT NOT NULL,
+            headers_json TEXT,
+            start_ts INTEGER NOT NULL,
+            duration_minutes INTEGER NOT NULL,
+            wake_screen INTEGER NOT NULL DEFAULT 0,
+            status TEXT NOT NULL DEFAULT 'scheduled'
+          )
+        ''');
+        db.execute('PRAGMA user_version=7');
+        db.execute('COMMIT');
+      } catch (_) {
+        db.execute('ROLLBACK');
+        rethrow;
+      }
+    }
     final rows = db.select("SELECT id,name FROM items WHERE section='series' AND series_key IS NULL AND stream_url IS NOT NULL");
     final stmt = db.prepare('UPDATE items SET series_key=?,season_no=?,episode_no=? WHERE id=?');
     try {

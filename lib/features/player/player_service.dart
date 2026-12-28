@@ -21,21 +21,32 @@ enum VideoDecoderMode {
 }
 
 class PlayerService {
-  PlayerService({required this.live, required this.quality, this.videoDecoder = VideoDecoderMode.automatic});
+  PlayerService({
+    required this.live,
+    required this.quality,
+    this.videoDecoder = VideoDecoderMode.automatic,
+  });
 
   final bool live;
-  final VideoDecoderMode videoDecoder;
+  VideoDecoderMode videoDecoder;
   QualityProfile quality;
+
+  /// Android TV uyumluluk (`mediacodec-copy`) ve Yazılım (`no`) modlarında
+  /// `enableHardwareAcceleration: false` kullanarak TCL siyah ekran sorununu giderir.
+  bool get useHardwareAcceleration => videoDecoder == VideoDecoderMode.automatic;
 
   // Created on first use so Media3-only sessions never load libmpv.
   Player? _player;
+  VideoController? _controller;
   Player get player => _player ??= Player(
         configuration: PlayerConfiguration(bufferSize: 32 * 1024 * 1024),
       );
-  late final VideoController controller = VideoController(
-    player,
-    configuration: VideoControllerConfiguration(enableHardwareAcceleration: true),
-  );
+  VideoController get controller => _controller ??= VideoController(
+        player,
+        configuration: VideoControllerConfiguration(
+          enableHardwareAcceleration: useHardwareAcceleration,
+        ),
+      );
 
   /// Arayüze kısa bildirimler (yeniden bağlanıyor, kalite düşürüldü…).
   void Function(String message)? onNotice;
@@ -107,6 +118,38 @@ class PlayerService {
   Future<void> stop() async {
     _current = null;
     await player.stop();
+  }
+
+  /// Çözücü modu değiştiğinde eski libmpv örneğini sızıntısız kapatıp yeni
+  /// `VideoControllerConfiguration(enableHardwareAcceleration: ...)` ile yeniler.
+  Future<void> reconfigureVideoDecoder(VideoDecoderMode nextMode) async {
+    if (videoDecoder == nextMode) return;
+    final resumeEntry = _current;
+    final resumePos = _player != null && !live ? _player!.state.position : null;
+    videoDecoder = nextMode;
+
+    _guard?.cancel();
+    _guard = null;
+    for (final s in _subs) {
+      await s.cancel();
+    }
+    _subs.clear();
+
+    final oldPlayer = _player;
+    _player = null;
+    _controller = null;
+    if (oldPlayer != null) {
+      await oldPlayer.dispose();
+    }
+
+    if (_disposed) return;
+    await init();
+    if (resumeEntry != null && !_disposed) {
+      await open(
+        resumeEntry,
+        start: (resumePos != null && resumePos > Duration.zero) ? resumePos : null,
+      );
+    }
   }
 
   Map<String, String> _headers(PlayEntry entry) => {

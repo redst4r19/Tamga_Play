@@ -12,18 +12,16 @@ class CinemaBackdrop extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
     final palette = currentTamgaPalette();
     final topGlow = isDark
         ? Color.alphaBlend(
-            scheme.primary.withValues(alpha: .16),
-            TamgaUiTokens.obsidianGlow,
+            palette.accent.withValues(alpha: palette.isPremiumCollection ? .26 : .22),
+            palette.background,
           )
-        : scheme.primary.withValues(alpha: .16);
-    final secondaryGlow = palette.secondaryAccent != null
-        ? palette.effectiveSecondary.withValues(alpha: isDark ? .14 : .08)
-        : Colors.transparent;
+        : palette.accent.withValues(alpha: .18);
+    final secondaryGlow = palette.effectiveSecondary
+        .withValues(alpha: isDark ? (palette.isPremiumCollection ? .22 : .14) : .09);
     final emblemPath = palette.isPremiumCollection ? palette.emblemAssetPath : null;
 
     return Stack(
@@ -32,8 +30,8 @@ class CinemaBackdrop extends StatelessWidget {
         DecoratedBox(
           decoration: BoxDecoration(
             gradient: RadialGradient(
-              center: const Alignment(-0.4, -1.1),
-              radius: 1.5,
+              center: const Alignment(-0.55, -1.05),
+              radius: 1.55,
               colors: [
                 topGlow,
                 theme.scaffoldBackgroundColor,
@@ -41,21 +39,20 @@ class CinemaBackdrop extends StatelessWidget {
             ),
           ),
         ),
-        if (palette.secondaryAccent != null)
-          IgnorePointer(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: RadialGradient(
-                  center: const Alignment(1.0, 1.0),
-                  radius: 1.15,
-                  colors: [
-                    secondaryGlow,
-                    Colors.transparent,
-                  ],
-                ),
+        IgnorePointer(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: RadialGradient(
+                center: const Alignment(0.95, 0.95),
+                radius: 1.2,
+                colors: [
+                  secondaryGlow,
+                  Colors.transparent,
+                ],
               ),
             ),
           ),
+        ),
         if (emblemPath != null)
           Positioned(
             right: -12,

@@ -270,3 +270,140 @@ Future<bool> confirm(BuildContext context, String message, {String action = 'Sil
 
 void snack(BuildContext context, String msg) =>
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+
+/// Tüm menü, arama, ayarlar, kayıtlar ve diyaloglarda ortak TV odak (highlight)
+/// görünürlüğü sağlayan yüksek kontrastlı satır bileşeni.
+class TamgaFocusableTile extends StatefulWidget {
+  const TamgaFocusableTile({
+    super.key,
+    required this.title,
+    this.subtitle,
+    this.leading,
+    this.trailing,
+    this.selected = false,
+    this.autofocus = false,
+    this.onTap,
+  });
+
+  final String title;
+  final String? subtitle;
+  final Widget? leading;
+  final Widget? trailing;
+  final bool selected;
+  final bool autofocus;
+  final VoidCallback? onTap;
+
+  @override
+  State<TamgaFocusableTile> createState() => _TamgaFocusableTileState();
+}
+
+class _TamgaFocusableTileState extends State<TamgaFocusableTile> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final accent = theme.colorScheme.primary;
+    final reduceMotion = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    final duration = reduceMotion ? Duration.zero : TamgaUiTokens.focusAnimation;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: AnimatedContainer(
+        duration: duration,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(12),
+          color: _focused
+              ? TamgaUiTokens.focusAmber.withValues(alpha: .22)
+              : widget.selected
+                  ? accent.withValues(alpha: .16)
+                  : theme.cardTheme.color ?? TamgaUiTokens.glassSurface,
+          border: Border.all(
+            color: _focused
+                ? TamgaUiTokens.focusAmber
+                : widget.selected
+                    ? accent.withValues(alpha: .65)
+                    : accent.withValues(alpha: .20),
+            width: _focused ? 2.6 : 1.1,
+          ),
+          boxShadow: _focused
+              ? [
+                  BoxShadow(
+                    color: TamgaUiTokens.focusAmber.withValues(alpha: .35),
+                    blurRadius: 12,
+                  ),
+                ]
+              : null,
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            autofocus: widget.autofocus,
+            borderRadius: BorderRadius.circular(12),
+            onFocusChange: (focused) {
+              if (!mounted) return;
+              setState(() => _focused = focused);
+              if (focused) {
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (mounted) {
+                    unawaited(Scrollable.ensureVisible(
+                      context,
+                      alignment: 0.45,
+                      duration: reduceMotion ? Duration.zero : TamgaUiTokens.focusScroll,
+                    ));
+                  }
+                });
+              }
+            },
+            onTap: widget.onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              child: Row(
+                children: [
+                  if (widget.leading != null) ...[
+                    IconTheme(
+                      data: IconThemeData(
+                        color: _focused ? TamgaUiTokens.focusAmber : accent,
+                      ),
+                      child: widget.leading!,
+                    ),
+                    const SizedBox(width: 12),
+                  ],
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          widget.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontSize: 15,
+                            fontWeight: _focused ? FontWeight.w800 : FontWeight.w600,
+                          ),
+                        ),
+                        if (widget.subtitle != null && widget.subtitle!.isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            widget.subtitle!,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall,
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  if (widget.trailing != null) ...[
+                    const SizedBox(width: 8),
+                    widget.trailing!,
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

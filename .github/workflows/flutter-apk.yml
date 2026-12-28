@@ -7,6 +7,7 @@ on:
       - tamga-play-v1.3
       - redst4r19-tamga-play-v1-4
       - tamga-play-v2-0
+      - tamga-play-v1.01
 
 permissions:
   contents: read
@@ -77,20 +78,22 @@ jobs:
       - name: Prepare optional Google Play upload keystore
         shell: bash
         env:
+          TAMGA_KEYSTORE_BASE64: ${{ secrets.TAMGA_KEYSTORE_BASE64 }}
           TAMGA_UPLOAD_KEYSTORE_BASE64: ${{ secrets.TAMGA_UPLOAD_KEYSTORE_BASE64 }}
           TAMGA_KEYSTORE_PASSWORD: ${{ secrets.TAMGA_KEYSTORE_PASSWORD }}
           TAMGA_KEY_ALIAS: ${{ secrets.TAMGA_KEY_ALIAS }}
           TAMGA_KEY_PASSWORD: ${{ secrets.TAMGA_KEY_PASSWORD }}
         run: |
-          if [ -n "${TAMGA_UPLOAD_KEYSTORE_BASE64:-}" ] && [ -n "${TAMGA_KEYSTORE_PASSWORD:-}" ] && [ -n "${TAMGA_KEY_ALIAS:-}" ] && [ -n "${TAMGA_KEY_PASSWORD:-}" ]; then
-            echo "$TAMGA_UPLOAD_KEYSTORE_BASE64" | base64 --decode > /tmp/tamga-upload.jks
+          KEYSTORE_B64="${TAMGA_KEYSTORE_BASE64:-${TAMGA_UPLOAD_KEYSTORE_BASE64:-}}"
+          if [ -n "$KEYSTORE_B64" ] && [ -n "${TAMGA_KEYSTORE_PASSWORD:-}" ] && [ -n "${TAMGA_KEY_ALIAS:-}" ] && [ -n "${TAMGA_KEY_PASSWORD:-}" ]; then
+            echo "$KEYSTORE_B64" | tr -d '\r\n' | base64 --decode > /tmp/tamga-upload.jks
             echo "TAMGA_KEYSTORE_PATH=/tmp/tamga-upload.jks" >> "$GITHUB_ENV"
             echo "TAMGA_KEYSTORE_PASSWORD=$TAMGA_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
             echo "TAMGA_KEY_ALIAS=$TAMGA_KEY_ALIAS" >> "$GITHUB_ENV"
             echo "TAMGA_KEY_PASSWORD=$TAMGA_KEY_PASSWORD" >> "$GITHUB_ENV"
-            echo "Upload keystore decoded for release signing."
+            echo "Permanent release keystore decoded for signing."
           else
-            echo "Upload keystore secrets not configured; proceeding with debug signing fallback."
+            echo "Release keystore secrets not configured; proceeding with debug signing fallback."
           fi
 
       - name: Configure Tamga Play Android TV
@@ -124,10 +127,22 @@ jobs:
         run: cd android && ./gradlew :video_player_android:testDebugUnitTest --tests 'io.flutter.plugins.videoplayer.VideoPlayerTest.seekableDurationRequiresKnownSeekableMedia'
 
       - name: Build release APK
-        run: flutter build apk --release
+        shell: bash
+        run: |
+          if [ "$GITHUB_REF_NAME" = "tamga-play-v1.01" ]; then
+            flutter build apk --release --build-name=1.01 --build-number=22
+          else
+            flutter build apk --release
+          fi
 
       - name: Build Google Play Android App Bundle
-        run: flutter build appbundle --release
+        shell: bash
+        run: |
+          if [ "$GITHUB_REF_NAME" = "tamga-play-v1.01" ]; then
+            flutter build appbundle --release --build-name=1.01 --build-number=22
+          else
+            flutter build appbundle --release
+          fi
 
       - name: Diagnose and name APK
         shell: bash
@@ -159,6 +174,10 @@ jobs:
             require_line "versionCode='14'" diagnostics/badging.txt
             require_line "versionName='1.3.0'" diagnostics/badging.txt
             APK_NAME=Tamga-Play-V1.3.apk
+          elif [ "$GITHUB_REF_NAME" = "tamga-play-v1.01" ]; then
+            require_line "versionCode='22'" diagnostics/badging.txt
+            require_line "versionName='1.01'" diagnostics/badging.txt
+            APK_NAME=Tamga-Play-V1.01.apk
           elif [ "$GITHUB_REF_NAME" = "tamga-play-v2-0" ]; then
             require_line "versionCode='21'" diagnostics/badging.txt
             require_line "versionName='2.0.0'" diagnostics/badging.txt
@@ -249,7 +268,7 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Tamga-Play-${{ github.ref_name == 'tamga-play-v1.3' && 'V1.3' || (github.ref_name == 'tamga-play-v2-0' && 'V2.0' || 'V1.5.2') }}-APK
+          name: Tamga-Play-${{ github.ref_name == 'tamga-play-v1.3' && 'V1.3' || (github.ref_name == 'tamga-play-v1.01' && 'V1.01' || (github.ref_name == 'tamga-play-v2-0' && 'V2.0' || 'V1.5.2')) }}-APK
           path: release/Tamga-Play-V*.apk
           if-no-files-found: error
           retention-days: 30

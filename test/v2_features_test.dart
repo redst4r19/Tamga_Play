@@ -2,16 +2,20 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:iptv_player/core/app_updater.dart';
 import 'package:iptv_player/core/cloud_sync.dart';
 import 'package:iptv_player/core/db/app_database.dart';
+import 'package:iptv_player/core/dvr_service.dart';
 import 'package:iptv_player/core/feature_registry.dart';
 import 'package:iptv_player/core/models.dart';
 import 'package:iptv_player/core/settings.dart';
 import 'package:iptv_player/core/tamga_themes.dart';
 import 'package:iptv_player/core/tamga_ui_tokens.dart';
+import 'package:iptv_player/core/util/back_key_latch.dart';
 import 'package:iptv_player/data/catalog_writer.dart';
 import 'package:iptv_player/data/content_repository.dart';
 import 'package:iptv_player/features/common/cinema.dart';
@@ -19,6 +23,8 @@ import 'package:iptv_player/features/common/widgets.dart';
 import 'package:iptv_player/features/discover/discover_page.dart';
 import 'package:iptv_player/features/browse/browse_page.dart';
 import 'package:iptv_player/features/home/home_page.dart';
+import 'package:iptv_player/features/player/player_service.dart';
+import 'package:iptv_player/features/search/search_page.dart';
 import 'package:iptv_player/features/settings/backup_service.dart';
 import 'package:iptv_player/features/settings/theme_selector_page.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -83,7 +89,7 @@ void main() {
 
     final upgraded = AppDb.openAt(path);
     try {
-      expect(upgraded.select('PRAGMA user_version').single.columnAt(0), 6);
+      expect(upgraded.select('PRAGMA user_version').single.columnAt(0), 7);
       final repo = ContentRepo(upgraded);
       expect(repo.activeProfileId, 1);
       expect(repo.activeProfile().name, 'Ana Profil');
@@ -761,5 +767,145 @@ void main() {
     expect(find.text('Canlı favorileri'), findsNothing);
     expect(find.text('Film favorileri'), findsNothing);
     expect(find.text('Dizi favorileri'), findsNothing);
+  });
+
+  test('PlayerService disables hardware acceleration in compatibility and software modes', () {
+    final auto = PlayerService(
+      live: false,
+      quality: QualityProfile.balanced,
+      videoDecoder: VideoDecoderMode.automatic,
+    );
+    final compat = PlayerService(
+      live: false,
+      quality: QualityProfile.balanced,
+      videoDecoder: VideoDecoderMode.androidCompatibility,
+    );
+    final sw = PlayerService(
+      live: false,
+      quality: QualityProfile.balanced,
+      videoDecoder: VideoDecoderMode.software,
+    );
+    expect(auto.useHardwareAcceleration, isTrue);
+    expect(compat.useHardwareAcceleration, isFalse);
+    expect(sw.useHardwareAcceleration, isFalse);
+  });
+
+  test('AppUpdaterService compares versions and parses GitHub Release APK assets', () async {
+    expect(AppUpdaterService.compareVersions('1.02', '1.01'), greaterThan(0));
+    expect(AppUpdaterService.compareVersions('v1.01', '1.01'), 0);
+    expect(AppUpdaterService.compareVersions('1.0.9', '1.1.0'), lessThan(0));
+
+    final mock = MockClient((request) async {
+      return http.Response.bytes(
+        utf8.encode(jsonEncode({
+          'tag_name': 'v1.02',
+          'name': 'Tamga Play V1.02',
+          'body': 'Yeni sürüm notları',
+          'draft': false,
+          'assets': [
+            {
+              'name': 'Tamga-Play-V1.02.apk',
+              'browser_download_url': 'https://example.test/Tamga-Play-V1.02.apk',
+              'size': 42000000,
+            },
+          ],
+        })),
+        200,
+        headers: {'content-type': 'application/json; charset=utf-8'},
+      );
+    });
+    final updater = AppUpdaterService(client: mock);
+    final info = await updater.checkForUpdate(currentVersion: '1.01');
+    expect(info, isNotNull);
+    expect(info!.isNewer, isTrue);
+    expect(info.apkFileName, 'Tamga-Play-V1.02.apk');
+    expect(info.apkUrl, 'https://example.test/Tamga-Play-V1.02.apk');
+  });
+
+  test('DvrService persists storage config, wake-screen preference, and duration options', () {
+    final db = AppDb.openAt(':memory:');
+    try {
+      final settings = SettingsStore(db);
+      final dvr = DvrService(db: db, settings: settings);
+      expect(dvrDurationOptions, [15, 30, 60, 90, 120, 180, 0]);
+      expect(dvr.loadStorageConfig().isConfigured, isFalse);
+
+      dvr.saveStorageConfig(
+        uri: 'content://com.android.externalstorage.documents/tree/USB1',
+        label: 'USB1',
+        kind: DvrStorageKind.safTree,
+      );
+      dvr.setWakeScreenOnRecord(true);
+      final cfg = dvr.loadStorageConfig();
+      expect(cfg.isConfigured, isTrue);
+      expect(cfg.kind, DvrStorageKind.safTree);
+      expect(cfg.label, 'USB1');
+      expect(cfg.wakeScreen, isTrue);
+    } finally {
+      db.dispose();
+    }
+  });
+
+  test('BackKeyLatch auto-releases stale press if KeyUpEvent was swallowed by IME', () {
+    var now = DateTime(2026, 1, 1, 12, 0, 0);
+    final latch = BackKeyLatch(clock: () => now);
+    expect(latch.acceptDown(), isTrue);
+    // Immediate repeat without key-up is rejected.
+    expect(latch.acceptDown(), isFalse);
+    // After 1.5s without KeyUpEvent (e.g. IME consumed it), latch self-heals.
+    now = now.add(const Duration(milliseconds: 1500));
+    expect(latch.acceptDown(), isTrue);
+  });
+
+  testWidgets('SearchPage Back releases input focus first, then pops cleanly on second Back',
+      (tester) async {
+    final db = AppDb.openAt(':memory:');
+    addTearDown(db.dispose);
+    final repo = ContentRepo(db);
+    final settings = SettingsStore(db);
+    final server = repo.saveServer(const Server(
+      id: 0,
+      name: 'Demo',
+      type: SourceType.m3uUrl,
+      url: 'https://demo.test/list.m3u',
+    ));
+
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        repoProvider.overrideWithValue(repo),
+        settingsProvider.overrideWithValue(settings),
+      ],
+      child: MaterialApp(
+        theme: tamgaTheme(0),
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: FilledButton(
+                onPressed: () => Navigator.push<void>(
+                  context,
+                  MaterialPageRoute<void>(builder: (_) => SearchPage(server: server)),
+                ),
+                child: const Text('Aramaya Git'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ));
+
+    await tester.tap(find.text('Aramaya Git'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SearchPage), findsOneWidget);
+
+    // First Escape while TextField is focused releases input focus without popping.
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byType(SearchPage), findsOneWidget);
+
+    // Second Escape pops cleanly back to previous screen.
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byType(SearchPage), findsNothing);
+    expect(find.text('Aramaya Git'), findsOneWidget);
   });
 }

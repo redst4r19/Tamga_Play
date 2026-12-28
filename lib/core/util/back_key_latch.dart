@@ -1,22 +1,40 @@
-import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
 /// Accepts one action for each physical back-key press, ignoring repeats.
+/// Includes a stale-key safety release so a swallowed KeyUp (e.g. from IME)
+/// can never permanently wedge Back navigation.
 class BackKeyLatch {
   bool _pressed = false;
+  DateTime? _pressedAt;
+
+  static const _staleRelease = Duration(milliseconds: 1200);
 
   bool acceptDown() {
-    if (_pressed) return false;
+    final now = DateTime.now();
+    if (_pressed &&
+        _pressedAt != null &&
+        now.difference(_pressedAt!) < _staleRelease) {
+      return false;
+    }
     _pressed = true;
+    _pressedAt = now;
     return true;
   }
 
-  void release() => _pressed = false;
+  void release() {
+    _pressed = false;
+    _pressedAt = null;
+  }
 }
 
 /// Consumes held-key repeats after the original route may have been popped.
+/// Auto-releases if a KeyUpEvent was swallowed by Android IME or a system dialog.
 class BackKeyRepeatGuard {
   bool _pressed = false;
+  DateTime? _pressedAt;
+
+  static const _staleRelease = Duration(milliseconds: 550);
 
   KeyEventResult handle(KeyEvent event) {
     final isBack = event.logicalKey == LogicalKeyboardKey.escape ||
@@ -24,15 +42,29 @@ class BackKeyRepeatGuard {
     if (!isBack) return KeyEventResult.ignored;
     if (event is KeyUpEvent) {
       _pressed = false;
+      _pressedAt = null;
       return KeyEventResult.ignored;
+    }
+    if (event is KeyRepeatEvent) {
+      return KeyEventResult.handled;
     }
     if (event is KeyDownEvent) {
-      if (_pressed) return KeyEventResult.handled;
+      final now = DateTime.now();
+      if (_pressed &&
+          _pressedAt != null &&
+          now.difference(_pressedAt!) < _staleRelease) {
+        return KeyEventResult.handled;
+      }
       _pressed = true;
+      _pressedAt = now;
       return KeyEventResult.ignored;
     }
-    if (event is KeyRepeatEvent && _pressed) return KeyEventResult.handled;
     return KeyEventResult.ignored;
+  }
+
+  void reset() {
+    _pressed = false;
+    _pressedAt = null;
   }
 }
 

@@ -26,7 +26,7 @@ class FeatureRegistry {
     TamgaFeature.subtitleStyling: FeatureAvailability.available,
     TamgaFeature.embeddedSubtitleSelection: FeatureAvailability.available,
     TamgaFeature.cloudSync: FeatureAvailability.available,
-    TamgaFeature.streamRecording: FeatureAvailability.notImplemented,
+    TamgaFeature.streamRecording: FeatureAvailability.available,
     TamgaFeature.familyProfiles: FeatureAvailability.available,
     TamgaFeature.premiumThemes: FeatureAvailability.available,
   };

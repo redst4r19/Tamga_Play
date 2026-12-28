@@ -29,6 +29,7 @@ import '../../core/util/subtitle_captions.dart';
 import '../../core/util/text.dart';
 import '../../data/net.dart';
 import '../common/widgets.dart';
+import '../dvr/dvr_dialogs.dart';
 import 'control_key_activity.dart';
 import 'play_queue.dart';
 import 'player_service.dart';
@@ -97,6 +98,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
   AspectMode aspect = AspectMode.fit;
   bool controls = true, buffering = false, showNext = false, _showInfoDrawer = false;
   bool _completionHandled = false;
+  String? _activeDvrRecordingId;
   final _backKeyLatch = BackKeyLatch();
   final _deferredResume = DeferredResume();
   final _resumeGuard = ResumeProgressGuard();
@@ -228,6 +230,14 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
     if (_mpvInitialized) return;
     await ps.init();
     _mpvInitialized = true;
+    _rebindMpvStreams();
+  }
+
+  void _rebindMpvStreams() {
+    for (final s in _subs) {
+      unawaited(s.cancel());
+    }
+    _subs.clear();
     _subs.addAll([
       ps.player.stream.buffering.listen((b) {
         if (mounted) setState(() => buffering = b);
@@ -283,19 +293,35 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
 
   Future<void> _openMedia3(PlayEntry e, Duration? start) async {
     await _disposeMedia3();
-    final controller = media3.VideoPlayerController.networkUrl(
-      Uri.parse(e.url),
-      httpHeaders: {
-        ...e.httpHeaders,
-        if (!e.httpHeaders.keys.any((key) => key.toLowerCase() == 'user-agent'))
-          'User-Agent': kUserAgent,
-      },
-      // Android TV (özellikle TCL donanım çözücüsü) TextureView/SurfaceProducer üzerinde
-      // 1080p alt yeşil şerit üretebildiğinden TV'de doğrudan SurfaceView (platformView) kullanılır.
-      viewType: _androidTv
-          ? media3.VideoViewType.platformView
-          : media3.VideoViewType.textureView,
-    );
+    // Android TV (özellikle TCL donanım çözücüsü) TextureView/SurfaceProducer üzerinde
+    // 1080p alt yeşil şerit üretebildiğinden TV'de doğrudan SurfaceView (platformView) kullanılır.
+    final viewType = _androidTv
+        ? media3.VideoViewType.platformView
+        : media3.VideoViewType.textureView;
+    final media3.VideoPlayerController controller;
+    if (e.url.startsWith('content://')) {
+      controller = media3.VideoPlayerController.contentUri(
+        Uri.parse(e.url),
+        viewType: viewType,
+      );
+    } else if (e.url.startsWith('/') || e.url.startsWith('file://')) {
+      final filePath =
+          e.url.startsWith('file://') ? Uri.parse(e.url).toFilePath() : e.url;
+      controller = media3.VideoPlayerController.file(
+        File(filePath),
+        viewType: viewType,
+      );
+    } else {
+      controller = media3.VideoPlayerController.networkUrl(
+        Uri.parse(e.url),
+        httpHeaders: {
+          ...e.httpHeaders,
+          if (!e.httpHeaders.keys.any((key) => key.toLowerCase() == 'user-agent'))
+            'User-Agent': kUserAgent,
+        },
+        viewType: viewType,
+      );
+    }
     _media3 = controller;
     await controller.initialize();
     if (!mounted || !identical(_media3, controller)) return;
@@ -1754,24 +1780,6 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
               ),
             ),
             const SizedBox(width: 8),
-            if (entry.live)
-              Container(
-                margin: const EdgeInsets.only(right: 6),
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: TamgaUiTokens.liveRed,
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: const Text(
-                  'CANLI',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: .6,
-                  ),
-                ),
-              ),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
               decoration: BoxDecoration(
@@ -1940,6 +1948,37 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
         ),
       );
 
+  Future<void> _handleLiveRecordButton() async {
+    _hide.cancel();
+    _modalActive = true;
+    try {
+      final activeId = _activeDvrRecordingId;
+      if (activeId != null) {
+        await ref.read(dvrProvider).stopRecording(activeId);
+        if (mounted) {
+          setState(() => _activeDvrRecordingId = null);
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Kayıt durduruldu ve Kayıtlar listesine eklendi.')),
+          );
+        }
+        return;
+      }
+      final rec = await showDvrRecordDialog(
+        context,
+        ref,
+        channelName: entry.title,
+        streamUrl: entry.url,
+        headers: entry.httpHeaders,
+      );
+      if (mounted && rec != null) {
+        setState(() => _activeDvrRecordingId = rec.id);
+      }
+    } finally {
+      _modalActive = false;
+      if (mounted) _poke();
+    }
+  }
+
   Future<void> _showEpisodesDialog() async {
     _hide.cancel();
     _modalActive = true;
@@ -1958,11 +1997,11 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
               final label = item.epTitle != null && item.epTitle!.isNotEmpty
                   ? '${item.title} — ${item.epTitle}'
                   : item.title;
-              return ListTile(
+              return TamgaFocusableTile(
                 autofocus: i == index,
                 selected: i == index,
                 leading: Text('${i + 1}'),
-                title: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis),
+                title: label,
                 trailing: i == index ? const Icon(Icons.play_arrow) : null,
                 onTap: () => Navigator.pop(dialogContext, i),
               );
@@ -2066,11 +2105,18 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
               ),
             if (entry.live &&
                 FeatureRegistry.availability(TamgaFeature.streamRecording) ==
-                    FeatureAvailability.notImplemented)
-              const IconButton(
-                tooltip: 'Kayıt bu sürümde desteklenmiyor',
-                onPressed: null,
-                icon: Icon(Icons.fiber_manual_record),
+                    FeatureAvailability.available)
+              IconButton(
+                tooltip: _activeDvrRecordingId != null
+                    ? 'Kaydı durdur'
+                    : 'Kaydet (DVR)',
+                onPressed: _handleLiveRecordButton,
+                icon: Icon(
+                  _activeDvrRecordingId != null
+                      ? Icons.stop_circle
+                      : Icons.fiber_manual_record,
+                  color: TamgaUiTokens.liveRed,
+                ),
               ),
             if (_usingMedia3)
               _menu<String>(Icons.audiotrack, 'Ses İzi', [
@@ -2124,11 +2170,11 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
                     checked: mode == ps.videoDecoder,
                     child: Text(mode.label),
                   ),
-              ], (mode) {
+              ], (mode) async {
                 ref.read(settingsProvider).write('video_decoder_mode', mode.name);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Çözümleyici tercihi sonraki libmpv açılışında uygulanır.')),
-                );
+                await ps.reconfigureVideoDecoder(mode);
+                _rebindMpvStreams();
+                if (mounted) setState(() {});
               }),
             if (!_usingMedia3)
               _menu<QualityProfile>(Icons.auto_fix_high, 'Görüntü iyileştirme', [

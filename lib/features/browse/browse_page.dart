@@ -28,6 +28,8 @@ import '../common/cinema.dart';
 import '../common/pin_dialog.dart';
 import '../common/widgets.dart';
 import '../detail/detail_page.dart';
+import '../dvr/dvr_dialogs.dart';
+import '../dvr/recordings_page.dart';
 import '../player/launch.dart';
 import '../player/play_queue.dart';
 import '../search/search_page.dart';
@@ -431,22 +433,20 @@ class _State extends ConsumerState<BrowsePage> {
     );
   }
 
-  Widget _liveBadge() => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-        decoration: BoxDecoration(
-          color: TamgaUiTokens.liveRed,
-          borderRadius: BorderRadius.circular(6),
-        ),
-        child: const Text(
-          'CANLI',
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: 11,
-            fontWeight: FontWeight.w800,
-            letterSpacing: .6,
-          ),
-        ),
-      );
+  Future<void> _recordPreviewItem({required bool fromFullscreen}) async {
+    final item = _previewItem;
+    if (item == null) return;
+    final entry = PlayEntry.fromItem(server, item, liveFmt: prefs.liveFormat);
+    if (fromFullscreen) _previewHide.cancel();
+    await showDvrRecordDialog(
+      context,
+      ref,
+      channelName: item.name,
+      streamUrl: entry.url,
+      headers: entry.httpHeaders,
+    );
+    if (mounted && fromFullscreen) _pokePreviewFullscreenControls();
+  }
 
   Widget _previewEpgTimeline(MediaItem? item) {
     final epgId = item?.epgId;
@@ -640,8 +640,6 @@ class _State extends ConsumerState<BrowsePage> {
                   children: [
                     _previewVideo(),
                     _liveThemeTopLogo(size: 28),
-                    if (_previewItem != null && !_previewLoading && _previewError == null)
-                      Positioned(top: 10, left: 10, child: _liveBadge()),
                   ],
                 ),
               ),
@@ -709,6 +707,13 @@ class _State extends ConsumerState<BrowsePage> {
                 Row(
                   children: [
                     _previewPlayPause(controller),
+                    IconButton(
+                      tooltip: 'Kaydet (DVR)',
+                      icon: const Icon(Icons.fiber_manual_record, color: TamgaUiTokens.liveRed),
+                      onPressed: _previewItem == null
+                          ? null
+                          : () => _recordPreviewItem(fromFullscreen: false),
+                    ),
                     IconButton(
                       tooltip: 'Teknik Bilgiler',
                       icon: Icon(
@@ -847,23 +852,15 @@ class _State extends ConsumerState<BrowsePage> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Row(
-                                    children: [
-                                      Flexible(
-                                        child: Text(
-                                          item?.name ?? 'Canlı TV',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            color: TamgaUiTokens.textPrimary,
-                                            fontSize: 17,
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      _liveBadge(),
-                                    ],
+                                  Text(
+                                    item?.name ?? 'Canlı TV',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: TamgaUiTokens.textPrimary,
+                                      fontSize: 17,
+                                      fontWeight: FontWeight.w700,
+                                    ),
                                   ),
                                   if (item != null) ...[
                                     const SizedBox(height: 3),
@@ -899,6 +896,14 @@ class _State extends ConsumerState<BrowsePage> {
                                       }
                                     : null,
                                 icon: const Icon(Icons.skip_next, color: Colors.white),
+                              ),
+                              IconButton(
+                                tooltip: 'Kaydet (DVR)',
+                                onPressed: item == null
+                                    ? null
+                                    : () => _recordPreviewItem(fromFullscreen: true),
+                                icon: const Icon(Icons.fiber_manual_record,
+                                    color: TamgaUiTokens.liveRed),
                               ),
                               const SizedBox(width: 8),
                               OutlinedButton.icon(
@@ -1033,6 +1038,15 @@ class _State extends ConsumerState<BrowsePage> {
     return AppBar(
       title: Text('${section.label} • ${rail[sel].label}', overflow: TextOverflow.ellipsis),
       actions: [
+        if (section == Section.live)
+          IconButton(
+            tooltip: 'Kayıtlar (DVR)',
+            icon: const Icon(Icons.video_library_outlined),
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(builder: (_) => const RecordingsPage()),
+            ),
+          ),
         IconButton(
           tooltip: 'Ara',
           icon: const Icon(Icons.search),

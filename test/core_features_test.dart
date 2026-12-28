@@ -1949,7 +1949,7 @@ not a cue
     );
     expect(
       FeatureRegistry.availability(TamgaFeature.streamRecording),
-      FeatureAvailability.notImplemented,
+      FeatureAvailability.available,
     );
     expect(
       FeatureRegistry.availability(TamgaFeature.familyProfiles),
@@ -2227,7 +2227,7 @@ not a cue
 
     final upgraded = AppDb.openAt(path);
     try {
-      expect(upgraded.select('PRAGMA user_version').single.columnAt(0), 6);
+      expect(upgraded.select('PRAGMA user_version').single.columnAt(0), 7);
       expect(upgraded.select('SELECT name FROM items WHERE id=1').single['name'], 'Film');
       expect(
         upgraded.select('PRAGMA table_info(items)').map((row) => row['name']),
@@ -2239,6 +2239,8 @@ not a cue
           .toList();
       expect(tables, contains('watched_episodes'));
       expect(tables, contains('profiles'));
+      expect(tables, contains('dvr_recordings'));
+      expect(tables, contains('dvr_schedules'));
     } finally {
       upgraded.dispose();
       directory.deleteSync(recursive: true);
