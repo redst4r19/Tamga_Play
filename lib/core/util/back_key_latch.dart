@@ -5,13 +5,16 @@ import 'package:flutter/widgets.dart';
 /// Includes a stale-key safety release so a swallowed KeyUp (e.g. from IME)
 /// can never permanently wedge Back navigation.
 class BackKeyLatch {
+  BackKeyLatch({DateTime Function()? clock}) : _clock = clock ?? DateTime.now;
+
+  final DateTime Function() _clock;
   bool _pressed = false;
   DateTime? _pressedAt;
 
   static const _staleRelease = Duration(milliseconds: 1200);
 
   bool acceptDown() {
-    final now = DateTime.now();
+    final now = _clock();
     if (_pressed &&
         _pressedAt != null &&
         now.difference(_pressedAt!) < _staleRelease) {
