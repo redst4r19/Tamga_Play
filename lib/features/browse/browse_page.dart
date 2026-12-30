@@ -11,6 +11,7 @@ import 'package:video_player/video_player.dart' as media3;
 import '../../core/device_profile.dart';
 import '../../core/models.dart';
 import '../../core/providers.dart';
+import '../../core/screen_keep_alive.dart';
 import '../../core/settings.dart';
 import '../../core/tamga_themes.dart';
 import '../../core/tamga_ui_tokens.dart';
@@ -341,11 +342,13 @@ class _State extends ConsumerState<BrowsePage> {
       }
       await created.play();
       if (mounted && generation == _previewGeneration) {
+        TamgaScreenKeepAlive.instance.acquire('live_preview', isPlayback: true);
         setState(() => _previewLoading = false);
       }
     } catch (_) {
       await controller?.dispose();
       if (mounted && generation == _previewGeneration) {
+        TamgaScreenKeepAlive.instance.release('live_preview');
         setState(() {
           _previewController = null;
           _previewLoading = false;
@@ -1731,6 +1734,7 @@ class _State extends ConsumerState<BrowsePage> {
 
   @override
   void dispose() {
+    TamgaScreenKeepAlive.instance.release('live_preview');
     _previewHide.cancel();
     _previewQuickBannerTimer?.cancel();
     _fullscreenExitTimer?.cancel();

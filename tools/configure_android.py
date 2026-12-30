@@ -601,6 +601,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import android.view.KeyEvent
+import android.view.WindowManager
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
@@ -621,10 +622,33 @@ class MainActivity : FlutterActivity() {{
 
     private var lastBackPressedMs: Long = 0L
     private var pendingTreeResult: MethodChannel.Result? = null
+    private var keepScreenOnRequested: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {{
         super.onCreate(savedInstanceState)
         volumeControlStream = AudioManager.STREAM_MUSIC
+    }}
+
+    override fun onResume() {{
+        super.onResume()
+        if (keepScreenOnRequested) {{
+            applyKeepScreenOn(true)
+        }}
+    }}
+
+    private fun applyKeepScreenOn(enabled: Boolean) {{
+        keepScreenOnRequested = enabled
+        runOnUiThread {{
+            try {{
+                if (enabled) {{
+                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    window.decorView.keepScreenOn = true
+                }} else {{
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    window.decorView.keepScreenOn = false
+                }}
+            }} catch (_: Exception) {{}}
+        }}
     }}
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {{
@@ -793,6 +817,11 @@ class MainActivity : FlutterActivity() {{
                     "isAndroidTv" -> result.success(
                         packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
                     )
+                    "setKeepScreenOn" -> {{
+                        val enabled = call.argument<Boolean>("enabled") ?: false
+                        applyKeepScreenOn(enabled)
+                        result.success(null)
+                    }}
                     else -> result.notImplemented()
                 }}
             }}

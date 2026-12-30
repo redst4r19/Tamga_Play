@@ -1,0 +1,326 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:iptv_player/core/db/app_database.dart';
+import 'package:iptv_player/core/models.dart';
+import 'package:iptv_player/core/screen_keep_alive.dart';
+import 'package:iptv_player/core/screensaver_controller.dart';
+import 'package:iptv_player/core/settings.dart';
+import 'package:iptv_player/core/tamga_themes.dart';
+import 'package:iptv_player/data/catalog_writer.dart';
+import 'package:iptv_player/data/content_repository.dart';
+import 'package:iptv_player/features/screensaver/screensaver_page.dart';
+
+void main() {
+  test('STRESS: TamgaScreenKeepAlive reference counting under 1,000 interleaved toggles',
+      () {
+    final toggles = <bool>[];
+    final keepAlive = TamgaScreenKeepAlive(
+      onTogglePlatform: (enabled) async => toggles.add(enabled),
+    );
+
+    // Interleave player, live_preview, and screensaver tokens heavily.
+    for (var i = 0; i < 250; i++) {
+      keepAlive.acquire('live_preview', isPlayback: true);
+      keepAlive.acquire('live_preview', isPlayback: true); // duplicate acquire
+      expect(keepAlive.isKeepScreenOn, isTrue);
+      expect(keepAlive.isPlaybackActive, isTrue);
+
+      keepAlive.acquire('player', isPlayback: true);
+      keepAlive.release('live_preview');
+      // Still held by 'player' — platform must NOT drop keepScreenOn!
+      expect(keepAlive.isKeepScreenOn, isTrue);
+      expect(keepAlive.isPlaybackActive, isTrue);
+
+      keepAlive.acquire('tamga_screensaver', isPlayback: false);
+      keepAlive.release('player');
+      // Playback ended, screensaver still holds keepScreenOn.
+      expect(keepAlive.isPlaybackActive, isFalse);
+      expect(keepAlive.isKeepScreenOn, isTrue);
+
+      keepAlive.release('tamga_screensaver');
+      keepAlive.release('non_existent'); // safe double/unknown release
+      expect(keepAlive.isKeepScreenOn, isFalse);
+      expect(keepAlive.isPlaybackActive, isFalse);
+    }
+
+    // Platform toggle must alternate strictly true, false, true, false...
+    expect(toggles.length, 500);
+    for (var i = 0; i < toggles.length; i++) {
+      expect(toggles[i], i.isEven);
+    }
+  });
+
+  testWidgets(
+      'STRESS: TamgaIdleController never triggers during playback, handles 500 activity bursts, triggers at 10m idle',
+      (tester) async {
+    final keepAlive = TamgaScreenKeepAlive(onTogglePlatform: (_) async {});
+    var timeoutMinutes = 10;
+    var triggers = 0;
+    var fakeNow = DateTime(2026, 12, 30, 22, 0, 0);
+
+    final controller = TamgaIdleController(
+      keepAlive: keepAlive,
+      idleMinutesProvider: () => timeoutMinutes,
+      onTriggerScreensaver: () => triggers++,
+      clock: () => fakeNow,
+    );
+    addTearDown(controller.dispose);
+    controller.start();
+
+    // 1. Live TV / Movie playback active for 30 minutes -> NEVER triggers screensaver!
+    keepAlive.acquire('live_preview', isPlayback: true);
+    await tester.pump(const Duration(minutes: 30));
+    expect(triggers, 0);
+
+    // 2. Playback ends -> 500 rapid activity pings within 1 second (throttled safely).
+    keepAlive.release('live_preview');
+    for (var i = 0; i < 500; i++) {
+      fakeNow = fakeNow.add(const Duration(milliseconds: 2));
+      controller.recordActivity();
+    }
+    expect(controller.isTimerArmed, isTrue);
+
+    // After 9 min 59 sec: must NOT fire yet.
+    await tester.pump(const Duration(minutes: 9, seconds: 59));
+    expect(triggers, 0);
+
+    // User taps a button -> timer resets for another 10 min!
+    fakeNow = fakeNow.add(const Duration(minutes: 9, seconds: 59));
+    controller.recordActivity();
+    await tester.pump(const Duration(minutes: 9));
+    expect(triggers, 0);
+
+    // Final 1 min elapses -> triggers ONCE!
+    await tester.pump(const Duration(minutes: 1, seconds: 1));
+    expect(triggers, 1);
+    expect(controller.isScreensaverOpen, isTrue);
+
+    // Even if 30 more minutes pass while open, never stacks a second screensaver!
+    await tester.pump(const Duration(minutes: 30));
+    expect(triggers, 1);
+
+    // Screensaver dismissed + disabled (0 min) -> never triggers again.
+    timeoutMinutes = 0;
+    controller.markScreensaverOpen(false);
+    await tester.pump(const Duration(minutes: 20));
+    expect(triggers, 1);
+  });
+
+  test('STRESS: screensaverShowcaseTr filters 10,000 items to TR-only, unlocked, grouped movies/series fast',
+      () {
+    final db = AppDb.openAt(':memory:');
+    try {
+      final repo = ContentRepo(db);
+      final server = repo.saveServer(const Server(
+        id: 0,
+        name: 'Stress Server',
+        type: SourceType.m3uUrl,
+        url: 'https://stress.test/list.m3u',
+      ));
+      final w = CatalogWriter(db, server.id);
+      final trMovies = w.category(Section.movie, 'tr-mov', 'TR Netflix Filmler');
+      final trSeries = w.category(Section.series, 'tr-ser', 'TR HBO Diziler');
+      final trLive = w.category(Section.live, 'tr-live', 'TR Ulusal');
+      final deMovies = w.category(Section.movie, 'de-mov', 'DE Kino');
+      final lockedTr = w.category(Section.movie, 'tr-lock', 'TR Kilitli Filmler');
+      final adultTr = w.category(Section.movie, 'tr-adult', 'TR Yetişkin +18');
+
+      // Insert 10,000 mixed items (movies, grouped series episodes, live, non-TR, locked, adult).
+      for (var i = 0; i < 3000; i++) {
+        w.item(
+          Section.movie,
+          trMovies,
+          'tr-m-$i',
+          'TR Film $i',
+          logo: i % 5 == 0 ? null : 'https://cdn.test/m$i.jpg',
+          url: 'https://cdn.test/m$i.mp4',
+          rating: (i % 10).toDouble(),
+          added: 1000 + i,
+        );
+      }
+      // 150 distinct TR series × 20 episodes = 3,000 episode rows
+      for (var s = 0; s < 150; s++) {
+        for (var e = 1; e <= 20; e++) {
+          final epCode = 'S01E${e.toString().padLeft(2, '0')}';
+          w.item(
+            Section.series,
+            trSeries,
+            'tr-s-$s-$e',
+            'TR Dizi $s $epCode',
+            logo: 'https://cdn.test/s$s.jpg',
+            url: 'https://cdn.test/s$s/$e.mp4',
+            rating: 8.5,
+            added: 2000 + s,
+          );
+        }
+      }
+      for (var i = 0; i < 2000; i++) {
+        w.item(
+          Section.movie,
+          deMovies,
+          'de-m-$i',
+          'DE Film $i',
+          logo: 'https://cdn.test/de$i.jpg',
+          url: 'https://cdn.test/de$i.mp4',
+          rating: 9.9,
+        );
+      }
+      for (var i = 0; i < 1000; i++) {
+        w.item(
+          Section.live,
+          trLive,
+          'tr-l-$i',
+          'TR Kanal $i',
+          logo: 'https://cdn.test/l$i.png',
+          url: 'https://cdn.test/l$i.ts',
+        );
+      }
+      for (var i = 0; i < 500; i++) {
+        w.item(
+          Section.movie,
+          lockedTr,
+          'tr-lock-$i',
+          'Kilitli TR Film $i',
+          logo: 'https://cdn.test/lock$i.jpg',
+          url: 'https://cdn.test/lock$i.mp4',
+          rating: 10.0,
+        );
+        w.item(
+          Section.movie,
+          adultTr,
+          'tr-adult-$i',
+          'Yetişkin TR Film $i',
+          logo: 'https://cdn.test/adult$i.jpg',
+          url: 'https://cdn.test/adult$i.mp4',
+          rating: 10.0,
+        );
+      }
+      w.dispose();
+
+      // Lock the lockedTr category.
+      final lockCatObj = repo
+          .categories(server.id, Section.movie, respectProfile: false)
+          .firstWhere((c) => c.id == lockedTr);
+      repo.setLocked(lockCatObj, true);
+
+      final sw = Stopwatch()..start();
+      final showcase = repo.screensaverShowcaseTr(server.id, limit: 30);
+      sw.stop();
+
+      expect(showcase.length, 30);
+      // Must be fast even with 10,000 rows.
+      expect(sw.elapsedMilliseconds, lessThan(500));
+      // Strictly TR movies/series with posters, zero DE, zero locked, zero Live TV.
+      final seenSeriesKeys = <String>{};
+      for (final entry in showcase) {
+        expect(entry.item.section, isNot(Section.live));
+        expect(entry.item.logo, isNotNull);
+        expect(entry.item.logo, isNotEmpty);
+        expect(entry.item.categoryId, isNot(deMovies));
+        expect(entry.item.categoryId, isNot(lockedTr));
+        if (entry.item.section == Section.series) {
+          final key = repo.seriesKey(entry.item.id);
+          if (key != null) expect(seenSeriesKeys.add(key), isTrue);
+        }
+      }
+      // Contains balanced mix of TR movies and TR series.
+      expect(showcase.where((e) => e.item.section == Section.movie).length, greaterThan(5));
+      expect(showcase.where((e) => e.item.section == Section.series).length, greaterThan(5));
+
+      // Under Kids profile, adult category MUST be excluded as well.
+      repo.switchProfile(2);
+      final kidsShowcase = repo.screensaverShowcaseTr(server.id, limit: 30);
+      expect(kidsShowcase.any((e) => e.item.categoryId == adultTr), isFalse);
+    } finally {
+      db.dispose();
+    }
+  });
+
+  testWidgets(
+      'STRESS: TamgaScreensaverPage handles 30 rapid flips, OK opens exact item, Back exits cleanly',
+      (tester) async {
+    TamgaScreenKeepAlive.instance.resetForTest();
+    final entries = <ScreensaverEntry>[
+      for (var i = 0; i < 6; i++)
+        (
+          item: MediaItem(
+            id: i + 1,
+            serverId: 1,
+            section: i.isEven ? Section.movie : Section.series,
+            extId: 'ext-$i',
+            categoryId: 10,
+            name: i.isEven ? 'TR Sinema $i' : 'TR Dizi $i S01E01',
+            rating: 8.0 + (i * 0.2),
+          ),
+          categoryName: i.isEven ? 'TR Netflix' : 'TR HBO',
+        ),
+    ];
+
+    MediaItem? opened;
+    var dismissed = 0;
+
+    await tester.pumpWidget(MaterialApp(
+      theme: tamgaTheme(10), // Altın Aslan
+      home: TamgaScreensaverPage(
+        entries: entries,
+        fetchMetadata: false,
+        onOpenItem: (item) => opened = item,
+        onDismiss: () => dismissed++,
+      ),
+    ));
+    await tester.pump();
+
+    expect(find.text('TR Sinema 0'), findsOneWidget);
+    expect(TamgaScreenKeepAlive.instance.isKeepScreenOn, isTrue);
+    expect(TamgaScreenKeepAlive.instance.isPlaybackActive, isFalse);
+
+    // 30 rapid right flips (30 % 6 == 0 -> back to 0), then 1 more -> index 1 ('TR Dizi 1').
+    for (var i = 0; i < 31; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.text('TR Dizi 1'), findsOneWidget);
+
+    // OK opens exact focused item.
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(opened?.id, 2);
+
+    // Test clean dismissal on Back & empty fallback.
+    await tester.pumpWidget(MaterialApp(
+      theme: tamgaTheme(0),
+      home: TamgaScreensaverPage(
+        entries: const [],
+        fetchMetadata: false,
+        onDismiss: () => dismissed++,
+      ),
+    ));
+    await tester.pump();
+    expect(find.text('Tamga Player Ekran Koruyucusu'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(dismissed, 1);
+
+    // Unmount releases keepAlive cleanly.
+    await tester.pumpWidget(const SizedBox());
+    expect(TamgaScreenKeepAlive.instance.isKeepScreenOn, isFalse);
+  });
+
+  test('SettingsStore screensaverMinutes defaults to 10m and validates allowed options', () {
+    final db = AppDb.openAt(':memory:');
+    try {
+      final settings = SettingsStore(db);
+      expect(settings.screensaverMinutes, 10);
+      expect(kScreensaverMinuteOptions, [0, 3, 5, 10, 15, 30]);
+      for (final m in kScreensaverMinuteOptions) {
+        settings.screensaverMinutes = m;
+        expect(settings.screensaverMinutes, m);
+      }
+      settings.screensaverMinutes = 77;
+      expect(settings.screensaverMinutes, 10);
+    } finally {
+      db.dispose();
+    }
+  });
+}

@@ -9,7 +9,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
-import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../../core/models.dart';
 import '../../core/device_profile.dart';
@@ -18,6 +17,7 @@ import '../../core/media3_diagnostics.dart';
 import '../../core/media3_playback.dart';
 import '../../core/playback_engine.dart';
 import '../../core/providers.dart';
+import '../../core/screen_keep_alive.dart';
 import '../../core/tamga_themes.dart';
 import '../../core/tamga_ui_tokens.dart';
 import '../../core/util/back_key_latch.dart';
@@ -893,10 +893,11 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
       '$_formatLine • Akış hızı: ${formatStreamRate(_usingMedia3 ? _liveInfo?.measuredBytesPerSecond : null)}';
 
   void _setWakelock(bool on) {
-    unawaited((on ? WakelockPlus.enable() : WakelockPlus.disable())
-        .catchError((Object e) {
-      debugPrint('Wakelock ${on ? 'enable' : 'disable'} failed: ${e.runtimeType}');
-    }));
+    if (on) {
+      TamgaScreenKeepAlive.instance.acquire('player', isPlayback: true);
+    } else {
+      TamgaScreenKeepAlive.instance.release('player');
+    }
   }
 
   void _notifyUnknownDuration() {

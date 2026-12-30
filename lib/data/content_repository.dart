@@ -770,6 +770,63 @@ class ContentRepo {
     return _dedupeSeriesRows(combined, limit);
   }
 
+  /// Tamga Cinema Ekran Koruyucusu için yalnızca TR kodlu, kilitsiz, gizlenmemiş
+  /// ve posterli film/dizi vitrini döndürür (dizi bölümleri tekilleştirilir,
+  /// çocuk profili kısıtlamalarına uyar, indeksli ve milisaniyeler içinde çalışır).
+  List<({MediaItem item, String categoryName})> screensaverShowcaseTr(
+    int serverId, {
+    int limit = 30,
+  }) {
+    final vis = _categoryVisibilitySql('c');
+    final safeFilter = '$vis AND c.locked=0 AND c.is_tr=1';
+    final movies = db.select(
+      'SELECT i.*, c.name AS cat_name FROM items i '
+      'JOIN v_categories c ON c.id=i.category_id AND $safeFilter '
+      "WHERE i.server_id=? AND i.section='movie' AND i.logo IS NOT NULL AND i.logo<>'' "
+      'ORDER BY i.rating DESC, i.added_ts DESC, i.id DESC LIMIT ?',
+      [serverId, limit * 2],
+    );
+    final series = db.select(
+      'SELECT i.*, c.name AS cat_name FROM items i '
+      'JOIN v_categories c ON c.id=i.category_id AND $safeFilter '
+      "WHERE i.server_id=? AND i.section='series' AND i.logo IS NOT NULL AND i.logo<>'' "
+      'ORDER BY i.rating DESC, i.added_ts DESC, i.id DESC LIMIT ?',
+      [serverId, limit * 5],
+    );
+
+    final out = <({MediaItem item, String categoryName})>[];
+    final seenIds = <int>{};
+    final seenSeries = <String>{};
+
+    bool tryAdd(Row r) {
+      final item = MediaItem.fromRow(r);
+      if (!seenIds.add(item.id)) return false;
+      if (item.section == Section.series) {
+        final sKey = r['series_key'] as String?;
+        if (sKey != null && sKey.isNotEmpty) {
+          if (!seenSeries.add('${item.categoryId}|$sKey')) return false;
+        }
+      }
+      final catName = (r['cat_name'] as String?) ?? item.section.label;
+      out.add((item: item, categoryName: catName));
+      return true;
+    }
+
+    // Film ve dizileri dengeli biçimde sırayla harmanla (1 film, 1 dizi...).
+    var mi = 0;
+    var si = 0;
+    while (out.length < limit && (mi < movies.length || si < series.length)) {
+      while (mi < movies.length) {
+        if (tryAdd(movies[mi++])) break;
+      }
+      if (out.length >= limit) break;
+      while (si < series.length) {
+        if (tryAdd(series[si++])) break;
+      }
+    }
+    return out;
+  }
+
   static const _trPlatformSpecs = <({String label, List<String> catTokens, List<String> itemTokens})>[
     (label: 'TR Netflix', catTokens: ['netflix', 'ntf'], itemTokens: ['netflix', 'tr-ntf', 'tr ntf']),
     (label: 'TR Amazon', catTokens: ['amazon', 'prime'], itemTokens: ['amazon', 'prime']),

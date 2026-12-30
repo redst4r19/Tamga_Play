@@ -6,11 +6,13 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app/app.dart';
 import '../../core/app_updater.dart';
 import '../../core/cloud_sync.dart';
 import '../../core/models.dart';
 import '../../core/playback_engine.dart';
 import '../../core/providers.dart';
+import '../../core/screensaver_controller.dart';
 import '../../core/tamga_themes.dart';
 import '../../core/tamga_ui_tokens.dart';
 import '../../core/util/controls_hide_timer.dart';
@@ -145,6 +147,37 @@ class _State extends ConsumerState<SettingsPage> {
                       );
                       if (mounted) setState(() {});
                     },
+                  ),
+                  _FocusableSettingsFrame(
+                    child: ListTile(
+                      leading: const Icon(Icons.slideshow_outlined),
+                      title: const Text('TR Sinema Ekran Koruyucusu'),
+                      subtitle: const Text(
+                        'Yayın izlenmiyorken boşta kalınca TR film/dizi vitrini açılır; yayın izlerken ekran asla kararmaz.',
+                      ),
+                      trailing: DropdownButton<int>(
+                        value: s.screensaverMinutes,
+                        items: [
+                          for (final min in kScreensaverMinuteOptions)
+                            DropdownMenuItem(
+                              value: min,
+                              child: Text(min == 0 ? 'Kapalı' : '$min dk'),
+                            ),
+                        ],
+                        onChanged: (min) {
+                          if (min == null) return;
+                          setState(() => s.screensaverMinutes = min);
+                          tamgaRefreshScreensaverTimer?.call();
+                        },
+                      ),
+                    ),
+                  ),
+                  TamgaFocusableTile(
+                    leading: const Icon(Icons.play_lesson_outlined),
+                    title: 'Ekran koruyucuyu şimdi önizle',
+                    subtitle: 'TR film ve dizi tanıtım ekran koruyucusunu hemen başlat',
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => launchTamgaScreensaverPreview(context, ref),
                   ),
                   const Divider(),
                   const CinemaSectionTitle('Canlı TV Kayıt (DVR) ve Depolama'),

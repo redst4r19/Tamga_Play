@@ -1,13 +1,58 @@
+import 'dart:async';
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/models.dart';
 import '../core/providers.dart';
+import '../core/screen_keep_alive.dart';
+import '../core/screensaver_controller.dart';
 import '../core/tamga_themes.dart';
 import '../core/tamga_ui_tokens.dart';
 import '../core/util/back_key_latch.dart';
+import '../features/detail/detail_page.dart';
 import '../features/home/launch_home_page.dart';
+import '../features/screensaver/screensaver_page.dart';
+
+/// Ayarlar ekranından bekleme süresi değiştiğinde idle zamanlayıcısını yeniler.
+VoidCallback? tamgaRefreshScreensaverTimer;
+
+/// Ayarlar ekranından TR Film & Dizi Ekran Koruyucusunu anında önizler.
+Future<void> launchTamgaScreensaverPreview(
+  BuildContext context,
+  WidgetRef ref,
+) async {
+  final repo = ref.read(repoProvider);
+  final settings = ref.read(settingsProvider);
+  final servers = repo.servers();
+  final lastId = int.tryParse(settings.read('last_server_id') ?? '');
+  Server? active;
+  for (final s in servers) {
+    if (s.id == lastId) {
+      active = s;
+      break;
+    }
+  }
+  active ??= servers.isEmpty ? null : servers.first;
+  final entries = active == null
+      ? const <ScreensaverEntry>[]
+      : repo.screensaverShowcaseTr(active.id, limit: 30);
+
+  final picked = await Navigator.of(context).push<MediaItem?>(
+    MaterialPageRoute<MediaItem?>(
+      builder: (_) => TamgaScreensaverPage(entries: entries, server: active),
+    ),
+  );
+  if (picked != null && active != null && context.mounted) {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => DetailPage(server: active!, item: picked),
+      ),
+    );
+  }
+}
 
 class IptvApp extends ConsumerStatefulWidget {
   const IptvApp({super.key});
@@ -15,25 +60,108 @@ class IptvApp extends ConsumerStatefulWidget {
   ConsumerState<IptvApp> createState() => _IptvAppState();
 }
 
-class _IptvAppState extends ConsumerState<IptvApp> {
+class _IptvAppState extends ConsumerState<IptvApp> with WidgetsBindingObserver {
+  final GlobalKey<NavigatorState> _navKey = GlobalKey<NavigatorState>();
+  late final TamgaIdleController _idle;
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     final repo = ref.read(repoProvider);
     final profile = repo.activeProfile();
     tamgaActiveProfileId.value = profile.id;
     final saved = int.tryParse(ref.read(settingsProvider).read('theme_index') ?? '') ??
         profile.themeIndex;
     tamgaThemeIndex.value = saved.clamp(0, tamgaPalettes.length - 1).toInt();
+
+    _idle = TamgaIdleController(
+      keepAlive: TamgaScreenKeepAlive.instance,
+      idleMinutesProvider: () => ref.read(settingsProvider).screensaverMinutes,
+      onTriggerScreensaver: () => unawaited(_openScreensaver()),
+    );
+    tamgaRefreshScreensaverTimer = _idle.refreshTimeout;
+    HardwareKeyboard.instance.addHandler(_onGlobalHardwareKey);
+    _idle.start();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    HardwareKeyboard.instance.removeHandler(_onGlobalHardwareKey);
+    if (identical(tamgaRefreshScreensaverTimer, _idle.refreshTimeout)) {
+      tamgaRefreshScreensaverTimer = null;
+    }
+    _idle.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _idle.setAppResumed(state == AppLifecycleState.resumed);
+  }
+
+  bool _onGlobalHardwareKey(KeyEvent event) {
+    if (event is KeyDownEvent) {
+      _idle.recordActivity();
+    }
+    return false;
+  }
+
+  Future<void> _openScreensaver() async {
+    final nav = _navKey.currentState;
+    if (nav == null || !mounted || TamgaScreenKeepAlive.instance.isPlaybackActive) {
+      _idle.markScreensaverOpen(false);
+      return;
+    }
+    final repo = ref.read(repoProvider);
+    final settings = ref.read(settingsProvider);
+    final servers = repo.servers();
+    final lastId = int.tryParse(settings.read('last_server_id') ?? '');
+    Server? active;
+    for (final s in servers) {
+      if (s.id == lastId) {
+        active = s;
+        break;
+      }
+    }
+    active ??= servers.isEmpty ? null : servers.first;
+    final entries = active == null
+        ? const <ScreensaverEntry>[]
+        : repo.screensaverShowcaseTr(active.id, limit: 30);
+
+    try {
+      final picked = await nav.push<MediaItem?>(
+        MaterialPageRoute<MediaItem?>(
+          builder: (_) => TamgaScreensaverPage(entries: entries, server: active),
+        ),
+      );
+      if (picked != null && active != null && mounted) {
+        unawaited(nav.push<void>(
+          MaterialPageRoute<void>(
+            builder: (_) => DetailPage(server: active!, item: picked),
+          ),
+        ));
+      }
+    } finally {
+      _idle.markScreensaverOpen(false);
+    }
   }
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<int>(
         valueListenable: tamgaThemeIndex,
         builder: (context, selected, _) => MaterialApp(
+          navigatorKey: _navKey,
           title: 'Tamga Player',
           debugShowCheckedModeBanner: false,
-          builder: (context, child) => BackKeyRepeatScope(child: child!),
+          builder: (context, child) => Listener(
+            behavior: HitTestBehavior.translucent,
+            onPointerDown: (_) => _idle.recordActivity(),
+            onPointerMove: (_) => _idle.recordActivity(),
+            onPointerSignal: (_) => _idle.recordActivity(),
+            child: BackKeyRepeatScope(child: child!),
+          ),
           theme: tamgaTheme(selected).copyWith(
             pageTransitionsTheme: const PageTransitionsTheme(builders: {
               TargetPlatform.android: _NoTransition(),

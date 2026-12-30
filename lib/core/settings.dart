@@ -6,6 +6,7 @@ import 'package:sqlite3/sqlite3.dart' show Database;
 
 import 'models.dart';
 import 'playback_engine.dart';
+import 'screensaver_controller.dart';
 import 'util/controls_hide_timer.dart';
 
 /// Anahtar/değer ayarlar (SQLite `settings` tablosu).
@@ -73,6 +74,21 @@ class SettingsStore {
         ? seconds
         : kDefaultControlsHideSeconds;
     write('controls_hide_seconds', '$normalized');
+  }
+
+  /// Yayın izlenmiyorken Tamga Cinema Ekran Koruyucusunun devreye girme süresi (dk).
+  /// `0` = Kapalı, varsayılan `10` dakika.
+  int get screensaverMinutes {
+    final raw = int.tryParse(read('screensaver_minutes') ?? '');
+    if (raw != null && kScreensaverMinuteOptions.contains(raw)) return raw;
+    return kDefaultScreensaverMinutes;
+  }
+
+  set screensaverMinutes(int minutes) {
+    final normalized = kScreensaverMinuteOptions.contains(minutes)
+        ? minutes
+        : kDefaultScreensaverMinutes;
+    write('screensaver_minutes', '$normalized');
   }
 
   /// Düşük bellek modu: Xtream içeriğini kategori kategori çeker (tepe RAM düşer, süre uzar).
