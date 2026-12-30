@@ -16,7 +16,8 @@ if not pkg_match:
     raise RuntimeError(f'Could not find package declaration in {main_activity}')
 pkg_name = pkg_match.group(1)
 
-# 1. Write TamgaRecordingService.kt (Foreground Service for HTTP/TS & HLS DVR + Timeshift).
+# 1. Write TamgaRecordingService.kt (Foreground Service for HTTP/TS & HLS DVR + Timeshift,
+#    cross-protocol HTTP<->HTTPS redirects, and explicit error diagnostics).
 recording_service_kt = f'''package {pkg_name}
 
 import android.app.Notification
@@ -36,6 +37,7 @@ import java.io.BufferedOutputStream
 import java.io.BufferedReader
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.io.InputStreamReader
 import java.io.OutputStream
 import java.net.HttpURLConnection
@@ -47,6 +49,7 @@ import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 class TamgaRecordingService : Service() {{
 
@@ -60,6 +63,8 @@ class TamgaRecordingService : Service() {{
         val bytesWritten: AtomicLong = AtomicLong(0L),
         val active: AtomicBoolean = AtomicBoolean(true),
         val stopRequested: AtomicBoolean = AtomicBoolean(false),
+        val status: AtomicReference<String> = AtomicReference("recording"),
+        val lastError: AtomicReference<String?> = AtomicReference(null),
     )
 
     companion object {{
@@ -72,13 +77,18 @@ class TamgaRecordingService : Service() {{
 
         fun stopRecording(context: Context, id: String): Long {{
             val state = jobs[id]
-            state?.stopRequested?.set(true)
+            if (state != null) {{
+                state.stopRequested.set(true)
+                if (state.status.get() == "recording") {{
+                    state.status.set("stopped")
+                }}
+            }}
             return state?.bytesWritten?.get() ?: 0L
         }}
 
         fun snapshotList(): List<Map<String, Any>> {{
             return jobs.values.map {{ s ->
-                mapOf(
+                val map = mutableMapOf<String, Any>(
                     "id" to s.id,
                     "channelName" to s.channelName,
                     "streamUrl" to s.streamUrl,
@@ -87,7 +97,13 @@ class TamgaRecordingService : Service() {{
                     "plannedMinutes" to s.plannedMinutes,
                     "bytesWritten" to s.bytesWritten.get(),
                     "active" to s.active.get(),
+                    "status" to s.status.get(),
                 )
+                val err = s.lastError.get()
+                if (!err.isNullOrEmpty()) {{
+                    map["error"] = err
+                }}
+                map
             }}
         }}
 
@@ -114,8 +130,16 @@ class TamgaRecordingService : Service() {{
             }} else {{
                 val dir = if (storageUri.isNotEmpty()) File(storageUri)
                 else File(context.getExternalFilesDir(null) ?: context.filesDir, "TamgaRecordings")
-                dir.mkdirs()
-                return File(dir, fileName).absolutePath
+                if (!dir.exists() && !dir.mkdirs()) {{
+                    throw IllegalStateException("Kayit klasoru olusturulamadi: ${{dir.absolutePath}}")
+                }}
+                val outFile = File(dir, fileName)
+                try {{
+                    FileOutputStream(outFile).close()
+                }} catch (e: Exception) {{
+                    throw IllegalStateException("Secilen depolamaya yazma izni yok: ${{e.message}}")
+                }}
+                return outFile.absolutePath
             }}
         }}
     }}
@@ -152,7 +176,19 @@ class TamgaRecordingService : Service() {{
                 }} else {{
                     try {{
                         createTargetFileUri(this, storageUri, channelName)
-                    }} catch (_: Exception) {{
+                    }} catch (e: Exception) {{
+                        val failedState = RecordingState(
+                            id = id,
+                            channelName = channelName,
+                            streamUrl = streamUrl,
+                            fileUri = "",
+                            startedTs = System.currentTimeMillis(),
+                            plannedMinutes = durationMinutes,
+                        )
+                        failedState.active.set(false)
+                        failedState.status.set("failed")
+                        failedState.lastError.set(e.message ?: "Kayit dosyasi olusturulamadi")
+                        jobs[id] = failedState
                         stopIfIdle()
                         return START_NOT_STICKY
                     }}
@@ -172,7 +208,17 @@ class TamgaRecordingService : Service() {{
                 val thread = Thread {{
                     try {{
                         runRecordingLoop(state, headers)
-                    }} catch (_: Exception) {{
+                        if (state.bytesWritten.get() <= 0L && !state.stopRequested.get()) {{
+                            state.status.set("failed")
+                            if (state.lastError.get().isNullOrEmpty()) {{
+                                state.lastError.set("Yayin sunucusundan veri alinamadi (0 bayt). Tek baglanti siniri veya yayin hatasi olabilir.")
+                            }}
+                        }} else if (state.status.get() == "recording") {{
+                            state.status.set("completed")
+                        }}
+                    }} catch (e: Exception) {{
+                        state.status.set("failed")
+                        state.lastError.set(e.message ?: e.javaClass.simpleName)
                     }} finally {{
                         state.active.set(false)
                         stopIfIdle()
@@ -263,18 +309,40 @@ class TamgaRecordingService : Service() {{
         return BufferedOutputStream(raw, 64 * 1024)
     }}
 
+    /**
+     * HTTP <-> HTTPS capraz protokol yonlendirmelerini (301/302/303/307/308) de
+     * izleyerek IPTV sunucusuna baglanir.
+     */
     private fun openConnection(urlStr: String, headers: Map<String, String>): HttpURLConnection {{
-        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {{
-            connectTimeout = 15_000
-            readTimeout = 20_000
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", headers["User-Agent"] ?: "TamgaPlayer/1.02")
-            for ((k, v) in headers) {{
-                setRequestProperty(k, v)
+        var current = urlStr
+        for (hop in 0 until 6) {{
+            val conn = (URL(current).openConnection() as HttpURLConnection).apply {{
+                connectTimeout = 15_000
+                readTimeout = 20_000
+                instanceFollowRedirects = false
+                setRequestProperty("User-Agent", headers["User-Agent"] ?: "TamgaPlayer/1.03")
+                for ((k, v) in headers) {{
+                    setRequestProperty(k, v)
+                }}
             }}
+            conn.connect()
+            val code = conn.responseCode
+            if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {{
+                val location = conn.getHeaderField("Location")
+                conn.disconnect()
+                if (location.isNullOrBlank()) {{
+                    throw IOException("Sunucu yonlendirme adresi bos (HTTP $code)")
+                }}
+                current = resolveUrl(current, location)
+                continue
+            }}
+            if (code < 200 || code >= 300) {{
+                conn.disconnect()
+                throw IOException("Yayin sunucusu HTTP $code dondurdu")
+            }}
+            return conn
         }}
-        conn.connect()
-        return conn
+        throw IOException("Cok fazla yonlendirme")
     }}
 
     private fun runRecordingLoop(state: RecordingState, headers: Map<String, String>) {{
@@ -303,14 +371,15 @@ class TamgaRecordingService : Service() {{
         var retries = 0
         val buf = ByteArray(16 * 1024)
         var sinceFlush = 0
-        while (!state.stopRequested.get() && System.currentTimeMillis() < deadlineMs && retries < 8) {{
+        while (!state.stopRequested.get() && System.currentTimeMillis() < deadlineMs && retries < 6) {{
             var conn: HttpURLConnection? = null
             try {{
                 conn = openConnection(state.streamUrl, headers)
                 val ctype = (conn.contentType ?: "").lowercase(Locale.US)
                 if (ctype.contains("mpegurl") || ctype.contains("m3u8")) {{
+                    val resolvedUrl = conn.url.toString()
                     conn.disconnect()
-                    recordHls(state, headers, out, deadlineMs)
+                    recordHls(state, headers, out, deadlineMs, initialPlaylistUrl = resolvedUrl)
                     return
                 }}
                 conn.inputStream.use {{ input ->
@@ -321,13 +390,14 @@ class TamgaRecordingService : Service() {{
                         out.write(buf, 0, n)
                         state.bytesWritten.addAndGet(n.toLong())
                         sinceFlush += n
-                        if (sinceFlush >= 256 * 1024) {{
+                        if (sinceFlush >= 128 * 1024) {{
                             out.flush()
                             sinceFlush = 0
                         }}
                     }}
                 }}
-            }} catch (_: Exception) {{
+            }} catch (e: Exception) {{
+                state.lastError.set(e.message ?: e.javaClass.simpleName)
                 retries++
                 try {{
                     Thread.sleep(1500L)
@@ -345,17 +415,17 @@ class TamgaRecordingService : Service() {{
         headers: Map<String, String>,
         out: OutputStream,
         deadlineMs: Long,
+        initialPlaylistUrl: String? = null,
     ) {{
-        var playlistUrl = state.streamUrl
+        var playlistUrl = initialPlaylistUrl ?: state.streamUrl
         val seen = LinkedHashSet<String>()
         val buf = ByteArray(16 * 1024)
         var consecutiveErrors = 0
 
-        while (!state.stopRequested.get() && System.currentTimeMillis() < deadlineMs && consecutiveErrors < 10) {{
+        while (!state.stopRequested.get() && System.currentTimeMillis() < deadlineMs && consecutiveErrors < 8) {{
             try {{
                 val lines = fetchTextLines(playlistUrl, headers)
                 consecutiveErrors = 0
-                // Master playlist ise ilk varyanta gec.
                 val variant = findVariantUrl(playlistUrl, lines)
                 if (variant != null) {{
                     playlistUrl = variant
@@ -385,14 +455,17 @@ class TamgaRecordingService : Service() {{
                         }}
                         out.flush()
                         wroteAny = true
-                    }} catch (_: Exception) {{}} finally {{
+                    }} catch (e: Exception) {{
+                        state.lastError.set(e.message ?: e.javaClass.simpleName)
+                    }} finally {{
                         segConn?.disconnect()
                     }}
                 }}
                 if (!wroteAny) {{
                     Thread.sleep(2000L)
                 }}
-            }} catch (_: Exception) {{
+            }} catch (e: Exception) {{
+                state.lastError.set(e.message ?: e.javaClass.simpleName)
                 consecutiveErrors++
                 try {{
                     Thread.sleep(2000L)
@@ -497,19 +570,31 @@ class TamgaRecordingReceiver : BroadcastReceiver() {{
 '''
 (kotlin_dir / 'TamgaRecordingReceiver.kt').write_text(recording_receiver_kt, encoding='utf-8')
 
-# 3. Rewrite MainActivity.kt cleanly with Leanback, SecureStorage, Back debounce (260ms),
-#    In-App APK Updater (FileProvider), and DVR SAF/Foreground/AlarmManager bridge.
+# 3. Rewrite MainActivity.kt cleanly:
+#    - Back fix: NEVER drop non-repeat KEYCODE_BACK in dispatchKeyEvent (so Flutter's
+#      KeyboardManager.redispatch reaches Activity.onBackPressed() on Mi Box & Android TV!).
+#      Debounce double-back safely in onBackPressed() and block held-key repeats (repeatCount > 0).
+#    - Volume fix: set volumeControlStream = AudioManager.STREAM_MUSIC and adjust STREAM_MUSIC
+#      explicitly on KEYCODE_VOLUME_UP/DOWN/MUTE so Mi Box volume buttons work with HUD.
+#    - USB DVR auto-detection: listStorageTargets enumerates plugged-in USB/external volumes via
+#      getExternalFilesDirs(null) + StorageManager without needing DocumentsUI/SAF.
 main_activity_kt = f'''package {pkg_name}
 
 import android.app.Activity
 import android.app.AlarmManager
 import android.app.PendingIntent
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.os.StatFs
 import android.os.SystemClock
+import android.os.storage.StorageManager
 import android.provider.DocumentsContract
 import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
@@ -534,27 +619,73 @@ class MainActivity : FlutterActivity() {{
         private const val REQ_PICK_DVR_TREE = 4109
     }}
 
-    private var lastBackAcceptedMs: Long = 0L
-    private var suppressNextBackUp: Boolean = false
+    private var lastBackPressedMs: Long = 0L
     private var pendingTreeResult: MethodChannel.Result? = null
 
+    override fun onCreate(savedInstanceState: Bundle?) {{
+        super.onCreate(savedInstanceState)
+        volumeControlStream = AudioManager.STREAM_MUSIC
+    }}
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {{
-        if (event.keyCode == KeyEvent.KEYCODE_BACK || event.keyCode == KeyEvent.KEYCODE_ESCAPE) {{
-            if (event.repeatCount > 0) return true
-            if (event.action == KeyEvent.ACTION_DOWN) {{
-                val now = SystemClock.elapsedRealtime()
-                if (now - lastBackAcceptedMs < 260L) {{
-                    suppressNextBackUp = true
-                    return true
+        // Basili tutulan Geri tusunun art arda ekran kapatmasini onle, ancak
+        // tekil KEYCODE_BACK (repeatCount == 0) ve Flutter redispatch olaylarina
+        // KESINLIKLE dokunma ki Mi Box / Android TV'de onBackPressed() calissin.
+        if ((event.keyCode == KeyEvent.KEYCODE_BACK || event.keyCode == KeyEvent.KEYCODE_ESCAPE)
+            && event.repeatCount > 0
+        ) {{
+            return true
+        }}
+
+        // Mi Box ve harici Android TV Box'larda kumanda ses tuslarinin dogrudan
+        // STREAM_MUSIC sesini degistirip sistem ses cubugunu gostermesini sagla.
+        when (event.keyCode) {{
+            KeyEvent.KEYCODE_VOLUME_UP -> {{
+                if (event.action == KeyEvent.ACTION_DOWN) {{
+                    adjustMediaVolume(AudioManager.ADJUST_RAISE)
                 }}
-                lastBackAcceptedMs = now
-                suppressNextBackUp = false
-            }} else if (event.action == KeyEvent.ACTION_UP && suppressNextBackUp) {{
-                suppressNextBackUp = false
+                return true
+            }}
+            KeyEvent.KEYCODE_VOLUME_DOWN -> {{
+                if (event.action == KeyEvent.ACTION_DOWN) {{
+                    adjustMediaVolume(AudioManager.ADJUST_LOWER)
+                }}
+                return true
+            }}
+            KeyEvent.KEYCODE_VOLUME_MUTE -> {{
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {{
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {{
+                        adjustMediaVolume(AudioManager.ADJUST_TOGGLE_MUTE)
+                    }} else {{
+                        adjustMediaVolume(AudioManager.ADJUST_LOWER)
+                    }}
+                }}
                 return true
             }}
         }}
+
         return super.dispatchKeyEvent(event)
+    }}
+
+    private fun adjustMediaVolume(direction: Int) {{
+        try {{
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            am.adjustStreamVolume(
+                AudioManager.STREAM_MUSIC,
+                direction,
+                AudioManager.FLAG_SHOW_UI or AudioManager.FLAG_PLAY_SOUND,
+            )
+        }} catch (_: Exception) {{}}
+    }}
+
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {{
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastBackPressedMs < 220L) {{
+            return
+        }}
+        lastBackPressedMs = now
+        super.onBackPressed()
     }}
 
     @Suppress("DEPRECATION")
@@ -579,6 +710,78 @@ class MainActivity : FlutterActivity() {{
             return
         }}
         super.onActivityResult(requestCode, resultCode, data)
+    }}
+
+    /**
+     * Takili USB bellek / harici diskleri ve cihaz ici depolamayi Android'in
+     * uygulama-ozel yazilabilir dizinleri (getExternalFilesDirs) uzerinden
+     * SAF/DocumentsUI gerektirmeden otomatik algilar.
+     */
+    private fun listWritableStorageTargets(): List<Map<String, Any>> {{
+        val out = mutableListOf<Map<String, Any>>()
+        val seenPaths = HashSet<String>()
+        val sm = getSystemService(Context.STORAGE_SERVICE) as? StorageManager
+
+        val candidates = mutableListOf<File>()
+        try {{
+            val dirs = getExternalFilesDirs(null)
+            for (d in dirs) {{
+                if (d != null) candidates.add(d)
+            }}
+        }} catch (_: Exception) {{}}
+        candidates.add(filesDir)
+
+        for ((idx, root) in candidates.withIndex()) {{
+            try {{
+                val state = try {{
+                    Environment.getExternalStorageState(root)
+                }} catch (_: Exception) {{
+                    Environment.MEDIA_MOUNTED
+                }}
+                if (root != filesDir && state != Environment.MEDIA_MOUNTED) continue
+
+                val recDir = File(root, "TamgaRecordings")
+                if (!recDir.exists()) recDir.mkdirs()
+                if (!recDir.exists() || !recDir.canWrite()) continue
+                val canonical = recDir.absolutePath
+                if (!seenPaths.add(canonical)) continue
+
+                var isRemovable = idx > 0 && root != filesDir
+                var volumeLabel = if (isRemovable) "USB Depolama" else "Cihaz Ici Depolama"
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && sm != null) {{
+                    try {{
+                        val vol = sm.getStorageVolume(root)
+                        if (vol != null) {{
+                            isRemovable = vol.isRemovable
+                            val desc = vol.getDescription(this)
+                            if (!desc.isNullOrBlank()) {{
+                                volumeLabel = if (isRemovable) "USB: $desc" else "Cihaz Ici ($desc)"
+                            }}
+                        }}
+                    }} catch (_: Exception) {{}}
+                }}
+
+                val freeBytes = try {{
+                    StatFs(canonical).availableBytes
+                }} catch (_: Exception) {{
+                    0L
+                }}
+
+                out.add(
+                    mapOf(
+                        "uri" to canonical,
+                        "label" to volumeLabel,
+                        "isRemovable" to isRemovable,
+                        "freeBytes" to freeBytes,
+                        "kind" to if (isRemovable) "usbApp" else "localApp",
+                    )
+                )
+            }} catch (_: Exception) {{}}
+        }}
+
+        // Harici USB diskleri en ustte goster.
+        out.sortByDescending {{ (it["isRemovable"] as? Boolean) == true }}
+        return out
     }}
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {{
@@ -675,12 +878,14 @@ class MainActivity : FlutterActivity() {{
             .setMethodCallHandler {{ call, result ->
                 try {{
                     when (call.method) {{
+                        "listStorageTargets" -> {{
+                            result.success(listWritableStorageTargets())
+                        }}
                         "pickStorageTree" -> {{
                             if (pendingTreeResult != null) {{
                                 result.error("BUSY", "Klasor secici zaten acik.", null)
                                 return@setMethodCallHandler
                             }}
-                            pendingTreeResult = result
                             val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {{
                                 addFlags(
                                     Intent.FLAG_GRANT_READ_URI_PERMISSION or
@@ -689,21 +894,46 @@ class MainActivity : FlutterActivity() {{
                                         Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
                                 )
                             }}
-                            @Suppress("DEPRECATION")
-                            startActivityForResult(intent, REQ_PICK_DVR_TREE)
+                            if (intent.resolveActivity(packageManager) == null) {{
+                                result.error(
+                                    "SAF_UNAVAILABLE",
+                                    "Bu Android TV cihazda sistem klasor secici (SAF) yok. Takili USB diski dogrudan listeden secebilirsiniz.",
+                                    null,
+                                )
+                                return@setMethodCallHandler
+                            }}
+                            pendingTreeResult = result
+                            try {{
+                                @Suppress("DEPRECATION")
+                                startActivityForResult(intent, REQ_PICK_DVR_TREE)
+                            }} catch (_: ActivityNotFoundException) {{
+                                pendingTreeResult = null
+                                result.error(
+                                    "SAF_UNAVAILABLE",
+                                    "Bu cihazda sistem klasor secici (SAF) acilamadi. Takili USB diski dogrudan listeden secebilirsiniz.",
+                                    null,
+                                )
+                            }}
                         }}
                         "useLocalStorage" -> {{
-                            val dir = File(
-                                getExternalFilesDir(null) ?: filesDir,
-                                "TamgaRecordings",
-                            )
-                            dir.mkdirs()
-                            result.success(
-                                mapOf(
-                                    "uri" to dir.absolutePath,
-                                    "label" to "Cihaz Ici (TamgaRecordings)",
+                            val targets = listWritableStorageTargets()
+                            val chosen = targets.firstOrNull {{ (it["isRemovable"] as? Boolean) != true }}
+                                ?: targets.firstOrNull()
+                            if (chosen != null) {{
+                                result.success(chosen)
+                            }} else {{
+                                val dir = File(
+                                    getExternalFilesDir(null) ?: filesDir,
+                                    "TamgaRecordings",
                                 )
-                            )
+                                dir.mkdirs()
+                                result.success(
+                                    mapOf(
+                                        "uri" to dir.absolutePath,
+                                        "label" to "Cihaz Ici (TamgaRecordings)",
+                                    )
+                                )
+                            }}
                         }}
                         "startRecording" -> {{
                             val id = call.argument<String>("id") ?: "rec_${{System.currentTimeMillis()}}"

@@ -12,7 +12,31 @@ const List<int> dvrDurationOptions = [15, 30, 60, 90, 120, 180, 0];
 String dvrDurationLabel(int minutes) =>
     minutes <= 0 ? 'Manuel Durdur' : '$minutes dk';
 
-enum DvrStorageKind { none, safTree, localApp }
+enum DvrStorageKind { none, safTree, usbApp, localApp }
+
+class DvrStorageTarget {
+  const DvrStorageTarget({
+    required this.uri,
+    required this.label,
+    required this.isRemovable,
+    required this.freeBytes,
+    required this.kind,
+  });
+
+  final String uri;
+  final String label;
+  final bool isRemovable;
+  final int freeBytes;
+  final DvrStorageKind kind;
+
+  String get freeSpaceLabel {
+    if (freeBytes <= 0) return '';
+    final gb = freeBytes / (1024 * 1024 * 1024);
+    if (gb >= 1) return '${gb.toStringAsFixed(1)} GB boş';
+    final mb = freeBytes / (1024 * 1024);
+    return '${mb.toStringAsFixed(0)} MB boş';
+  }
+}
 
 class DvrStorageConfig {
   const DvrStorageConfig({
@@ -140,6 +164,52 @@ class DvrService {
   final Database db;
   final SettingsStore settings;
   final MethodChannel _channel;
+  final Map<String, String> _lastErrors = {};
+
+  String? errorFor(String recordingId) => _lastErrors[recordingId];
+
+  /// Takılı USB bellekler ve cihaz içi depolama dahil doğrudan yazılabilir
+  /// kayıt hedeflerini SAF/DocumentsUI gerektirmeden otomatik listeler.
+  Future<List<DvrStorageTarget>> listStorageTargets() async {
+    if (!Platform.isAndroid) return const [];
+    try {
+      final raw = await _channel.invokeListMethod<Object?>('listStorageTargets');
+      if (raw == null) return const [];
+      final out = <DvrStorageTarget>[];
+      for (final item in raw) {
+        if (item is! Map) continue;
+        final uri = (item['uri'] as String?) ?? '';
+        if (uri.isEmpty) continue;
+        final label = (item['label'] as String?) ?? 'Depolama';
+        final isRemovable = item['isRemovable'] == true;
+        final freeBytes = (item['freeBytes'] as num?)?.toInt() ?? 0;
+        final kindRaw = (item['kind'] as String?) ?? (isRemovable ? 'usbApp' : 'localApp');
+        final kind = DvrStorageKind.values.firstWhere(
+          (k) => k.name == kindRaw,
+          orElse: () => isRemovable ? DvrStorageKind.usbApp : DvrStorageKind.localApp,
+        );
+        out.add(DvrStorageTarget(
+          uri: uri,
+          label: label,
+          isRemovable: isRemovable,
+          freeBytes: freeBytes,
+          kind: kind,
+        ));
+      }
+      return out;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  DvrStorageConfig selectStorageTarget(DvrStorageTarget target) {
+    saveStorageConfig(
+      uri: target.uri,
+      label: target.label,
+      kind: target.kind,
+    );
+    return loadStorageConfig();
+  }
 
   DvrStorageConfig loadStorageConfig() {
     final uri = settings.read('dvr_storage_uri') ?? '';
@@ -312,14 +382,26 @@ class DvrService {
         final startedTs = (item['startedTs'] as num?)?.toInt() ??
             DateTime.now().millisecondsSinceEpoch;
         final planned = (item['plannedMinutes'] as num?)?.toInt() ?? 0;
+        final nativeStatus = (item['status'] as String?) ?? (active ? 'recording' : 'completed');
+        final nativeError = item['error'] as String?;
+        if (nativeError != null && nativeError.isNotEmpty) {
+          _lastErrors[id] = nativeError;
+        } else if (active && bytes > 0) {
+          _lastErrors.remove(id);
+        }
         if (active) activeIds.add(id);
+        final resolvedStatus = active
+            ? 'recording'
+            : (nativeStatus == 'failed' || nativeStatus == 'stopped'
+                ? nativeStatus
+                : 'completed');
         final exists = db.select('SELECT 1 FROM dvr_recordings WHERE id=?', [id]).isNotEmpty;
         if (exists) {
           db.execute(
             'UPDATE dvr_recordings SET status=?, bytes_written=?, file_uri=COALESCE(NULLIF(?,\'\'), file_uri), '
             'ended_ts=CASE WHEN ?=0 AND ended_ts=0 THEN ? ELSE ended_ts END WHERE id=?',
             [
-              active ? 'recording' : 'completed',
+              resolvedStatus,
               bytes,
               fileUri ?? '',
               active ? 1 : 0,
@@ -340,7 +422,7 @@ class DvrService {
               startedTs,
               active ? 0 : DateTime.now().millisecondsSinceEpoch,
               planned,
-              active ? 'recording' : 'completed',
+              resolvedStatus,
               bytes,
             ],
           );

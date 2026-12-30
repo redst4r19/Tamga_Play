@@ -10,6 +10,7 @@ import '../common/cinema.dart';
 import '../common/widgets.dart';
 import '../player/launch.dart';
 import '../player/play_queue.dart';
+import 'dvr_dialogs.dart';
 
 /// Kayıtlar ve Zamanlı Kayıt Planları ekranı.
 /// Kayıt devam ederken veya tamamlandığında oynatılarak ileri-geri sarma (timeshift) yapılabilir.
@@ -75,15 +76,8 @@ class _RecordingsPageState extends ConsumerState<RecordingsPage> {
   }
 
   Future<void> _pickStorage() async {
-    try {
-      final cfg = await _dvr.pickSafStorageTree();
-      if (mounted && cfg != null) {
-        setState(() {});
-        snack(context, 'Kayıt klasörü ayarlandı: ${cfg.label}');
-      }
-    } catch (e) {
-      if (mounted) snack(context, '$e');
-    }
+    await showDvrStoragePickerDialog(context, ref);
+    if (mounted) setState(() {});
   }
 
   @override
@@ -159,18 +153,28 @@ class _RecordingsPageState extends ConsumerState<RecordingsPage> {
                                 itemCount: recs.length,
                                 itemBuilder: (context, i) {
                                   final r = recs[i];
+                                  final err = _dvr.errorFor(r.id);
+                                  final statusTag = r.isActive
+                                      ? ' • Kaydediliyor'
+                                      : r.status == 'failed'
+                                          ? ' • Başarısız${err != null ? ' ($err)' : ''}'
+                                          : '';
                                   return TamgaFocusableTile(
                                     autofocus: i == 0,
                                     leading: Icon(
                                       r.isActive
                                           ? Icons.fiber_manual_record
-                                          : Icons.movie_outlined,
-                                      color: r.isActive ? TamgaUiTokens.liveRed : null,
+                                          : r.status == 'failed'
+                                              ? Icons.error_outline
+                                              : Icons.movie_outlined,
+                                      color: (r.isActive || r.status == 'failed')
+                                          ? TamgaUiTokens.liveRed
+                                          : null,
                                     ),
                                     title: r.channelName,
                                     subtitle:
                                         '${_fmtDateTime(r.startedTs)} • ${dvrDurationLabel(r.plannedMinutes)} • ${_fmtBytes(r.bytesWritten)}'
-                                        '${r.isActive ? ' • Kaydediliyor' : ''}',
+                                        '$statusTag',
                                     trailing: Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [

@@ -16,7 +16,9 @@ import 'package:iptv_player/core/settings.dart';
 import 'package:iptv_player/core/tamga_themes.dart';
 import 'package:iptv_player/core/tamga_ui_tokens.dart';
 import 'package:iptv_player/core/util/back_key_latch.dart';
+import 'package:iptv_player/core/util/controls_hide_timer.dart';
 import 'package:iptv_player/core/util/playback_seek.dart';
+import 'package:iptv_player/data/api/xtream_client.dart';
 import 'package:iptv_player/data/catalog_writer.dart';
 import 'package:iptv_player/data/content_repository.dart';
 import 'package:iptv_player/features/common/cinema.dart';
@@ -955,6 +957,73 @@ void main() {
       expect(lionTheme.colorScheme.primary, const Color(0xFFFACC15));
       expect(lionTheme.colorScheme.secondary, const Color(0xFFDC2626));
       expect(lionTheme.cardTheme.color, isNot(equals(defaultTheme.cardTheme.color)));
+    } finally {
+      db.dispose();
+    }
+  });
+
+  test('SettingsStore controlsHideSeconds defaults to 5s and accepts 2,5,10,20,30', () {
+    final db = AppDb.openAt(':memory:');
+    try {
+      final settings = SettingsStore(db);
+      expect(settings.controlsHideSeconds, 5);
+      expect(kControlsHideSecondsOptions, [2, 5, 10, 20, 30]);
+      for (final sec in kControlsHideSecondsOptions) {
+        settings.controlsHideSeconds = sec;
+        expect(settings.controlsHideSeconds, sec);
+      }
+      settings.controlsHideSeconds = 99;
+      expect(settings.controlsHideSeconds, 5);
+    } finally {
+      db.dispose();
+    }
+  });
+
+  test('XtreamClient.shortEpg decodes base64 Turkish titles cleanly', () async {
+    final titleB64 = base64Encode(utf8.encode('Ana Haber Bülteni'));
+    final descB64 = base64Encode(utf8.encode('Günün öne çıkan gelişmeleri'));
+    final mock = MockClient((req) async {
+      expect(req.url.queryParameters['action'], 'get_short_epg');
+      expect(req.url.queryParameters['stream_id'], '105');
+      return http.Response.bytes(
+        utf8.encode(jsonEncode({
+          'epg_listings': [
+            {
+              'title': titleB64,
+              'description': descB64,
+              'start_timestamp': 1800000000,
+              'stop_timestamp': 1800003600,
+            },
+          ],
+        })),
+        200,
+        headers: {'content-type': 'application/json; charset=utf-8'},
+      );
+    });
+    final client = XtreamClient('https://iptv.example.test', 'u', 'p', client: mock);
+    final list = await client.shortEpg('105');
+    expect(list.length, 1);
+    expect(list.single.title, 'Ana Haber Bülteni');
+    expect(list.single.descr, 'Günün öne çıkan gelişmeleri');
+  });
+
+  test('DvrService supports direct USB storage targets without SAF', () {
+    final db = AppDb.openAt(':memory:');
+    try {
+      final settings = SettingsStore(db);
+      final dvr = DvrService(db: db, settings: settings);
+      const target = DvrStorageTarget(
+        uri: '/storage/USB-1234/Android/data/com.example.iptv_player/files/TamgaRecordings',
+        label: 'USB: KINGSTON',
+        isRemovable: true,
+        freeBytes: 32 * 1024 * 1024 * 1024,
+        kind: DvrStorageKind.usbApp,
+      );
+      expect(target.freeSpaceLabel, '32.0 GB boş');
+      final cfg = dvr.selectStorageTarget(target);
+      expect(cfg.isConfigured, isTrue);
+      expect(cfg.kind, DvrStorageKind.usbApp);
+      expect(cfg.label, 'USB: KINGSTON');
     } finally {
       db.dispose();
     }

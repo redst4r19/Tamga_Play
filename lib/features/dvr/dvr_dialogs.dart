@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -5,6 +7,113 @@ import '../../core/dvr_service.dart';
 import '../../core/providers.dart';
 import '../../core/tamga_ui_tokens.dart';
 import '../common/widgets.dart';
+
+/// Takılı USB bellekler + cihaz içi depolama + destekleyen cihazlarda SAF
+/// klasör seçimi sunan ortak TV uyumlu DVR depolama seçici diyaloğu.
+Future<DvrStorageConfig?> showDvrStoragePickerDialog(
+  BuildContext context,
+  WidgetRef ref,
+) async {
+  final dvr = ref.read(dvrProvider);
+  final targets = await dvr.listStorageTargets();
+  if (!context.mounted) return null;
+
+  final choice = await showDialog<Object?>(
+    context: context,
+    builder: (dialogContext) => SimpleDialog(
+      title: const Text('Kayıt Depolama Seçin'),
+      contentPadding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+      children: [
+        if (targets.isEmpty)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 8),
+            child: Text(
+              'Harici USB bellek algılanmadıysa cihaz içi klasörü veya SAF klasör seçiciyi kullanabilirsiniz.',
+              style: TextStyle(color: TamgaUiTokens.textSecondary, fontSize: 12),
+            ),
+          )
+        else
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              targets.any((t) => t.isRemovable)
+                  ? 'Takılı USB depolama algılandı — tek tıkla seçebilirsiniz (SAF gerekmez).'
+                  : 'Yazılabilir depolama hedefleri (USB takarsanız burada otomatik görünür):',
+              style: const TextStyle(color: TamgaUiTokens.textSecondary, fontSize: 12),
+            ),
+          ),
+        for (var i = 0; i < targets.length; i++)
+          TamgaFocusableTile(
+            autofocus: i == 0,
+            leading: Icon(
+              targets[i].isRemovable ? Icons.usb : Icons.sd_storage_outlined,
+            ),
+            title: targets[i].label,
+            subtitle: [
+              if (targets[i].freeSpaceLabel.isNotEmpty) targets[i].freeSpaceLabel,
+              targets[i].isRemovable
+                  ? 'Harici USB / HDD • Doğrudan yazılabilir'
+                  : 'Cihaz içi kayıt klasörü',
+            ].join(' • '),
+            onTap: () => Navigator.pop(dialogContext, targets[i]),
+          ),
+        if (targets.isEmpty)
+          TamgaFocusableTile(
+            autofocus: true,
+            leading: const Icon(Icons.folder_outlined),
+            title: 'Cihaz İçi Kayıt Klasörü',
+            subtitle: 'Uygulamanın kendi kayıt klasörüne yazar',
+            onTap: () => Navigator.pop(dialogContext, 'local'),
+          ),
+        const Divider(height: 16),
+        TamgaFocusableTile(
+          leading: const Icon(Icons.drive_folder_upload_outlined),
+          title: 'Özel Klasör Seç (Android SAF)',
+          subtitle: 'Destekleyen telefon/TV cihazlarda farklı klasör seçer',
+          onTap: () => Navigator.pop(dialogContext, 'saf'),
+        ),
+      ],
+    ),
+  );
+
+  if (choice == null || !context.mounted) return null;
+
+  try {
+    if (choice is DvrStorageTarget) {
+      final cfg = dvr.selectStorageTarget(choice);
+      if (context.mounted) {
+        snack(context, 'Kayıt depolama seçildi: ${cfg.label}');
+      }
+      return cfg;
+    }
+    if (choice == 'local') {
+      final cfg = await dvr.useLocalStorage();
+      if (context.mounted) {
+        snack(context, 'Yerel kayıt klasörü ayarlandı: ${cfg.label}');
+      }
+      return cfg;
+    }
+    if (choice == 'saf') {
+      final picked = await dvr.pickSafStorageTree();
+      if (picked == null) {
+        if (context.mounted) {
+          snack(
+            context,
+            'Klasör seçilmedi. Mi Box / Android TV cihazda listedeki USB veya cihaz içi seçeneğini kullanın.',
+          );
+        }
+        return null;
+      }
+      if (context.mounted) {
+        snack(context, 'Kayıt depolama seçildi: ${picked.label}');
+      }
+      return picked;
+    }
+  } catch (e) {
+    if (context.mounted) snack(context, '$e');
+  }
+  return null;
+}
 
 /// Canlı TV oynatıcı veya listeden "Kaydet" seçildiğinde açılan
 /// anında kayıt süresi (`15 dk..180 dk`, `Manuel Durdur`) ve zamanlı kayıt diyaloğu.
@@ -19,46 +128,9 @@ Future<DvrRecording?> showDvrRecordDialog(
   var storage = dvr.loadStorageConfig();
 
   if (!storage.isConfigured) {
-    final setup = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Kayıt Depolama Seçilmedi'),
-        content: const Text(
-          'Canlı TV kaydı için önce harici USB/HDD klasörü (SAF) veya cihaz içi '
-          'kayıt klasörü seçin.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Vazgeç'),
-          ),
-          OutlinedButton.icon(
-            onPressed: () => Navigator.pop(dialogContext, 'local'),
-            icon: const Icon(Icons.folder_outlined),
-            label: const Text('Cihaz İçi Klasör'),
-          ),
-          FilledButton.icon(
-            autofocus: true,
-            onPressed: () => Navigator.pop(dialogContext, 'saf'),
-            icon: const Icon(Icons.usb),
-            label: const Text('USB / Klasör Seç (SAF)'),
-          ),
-        ],
-      ),
-    );
-    if (setup == null || !context.mounted) return null;
-    try {
-      if (setup == 'saf') {
-        final picked = await dvr.pickSafStorageTree();
-        if (picked == null) return null;
-        storage = picked;
-      } else {
-        storage = await dvr.useLocalStorage();
-      }
-    } catch (e) {
-      if (context.mounted) snack(context, '$e');
-      return null;
-    }
+    final picked = await showDvrStoragePickerDialog(context, ref);
+    if (picked == null || !context.mounted) return null;
+    storage = picked;
   }
 
   if (!context.mounted) return null;
@@ -92,6 +164,12 @@ Future<DvrRecording?> showDvrRecordDialog(
           ),
         const Divider(height: 16),
         TamgaFocusableTile(
+          leading: const Icon(Icons.usb),
+          title: 'Kayıt Depolamayı Değiştir…',
+          subtitle: 'Mevcut: ${storage.label}',
+          onTap: () => Navigator.pop(dialogContext, 'change_storage'),
+        ),
+        TamgaFocusableTile(
           leading: const Icon(Icons.schedule),
           title: 'Zamanlı Kayıt Planla…',
           subtitle: 'Tarih, saat ve süre belirleyerek arka planda kaydet',
@@ -102,6 +180,20 @@ Future<DvrRecording?> showDvrRecordDialog(
   );
 
   if (action == null || !context.mounted) return null;
+
+  if (action == 'change_storage') {
+    final changed = await showDvrStoragePickerDialog(context, ref);
+    if (changed != null && context.mounted) {
+      return showDvrRecordDialog(
+        context,
+        ref,
+        channelName: channelName,
+        streamUrl: streamUrl,
+        headers: headers,
+      );
+    }
+    return null;
+  }
 
   if (action == 'schedule') {
     await showScheduleRecordingDialog(
@@ -115,6 +207,7 @@ Future<DvrRecording?> showDvrRecordDialog(
   }
 
   if (action is int) {
+    final messenger = ScaffoldMessenger.maybeOf(context);
     try {
       final rec = await dvr.startRecording(
         channelName: channelName,
@@ -122,15 +215,33 @@ Future<DvrRecording?> showDvrRecordDialog(
         headers: headers,
         durationMinutes: action,
       );
-      if (context.mounted) {
-        snack(
-          context,
-          'Kayıt başladı: $channelName (${dvrDurationLabel(action)}). Kayıtlar ekranından izleyip sarabilirsiniz.',
-        );
-      }
+      messenger?.showSnackBar(
+        SnackBar(
+          content: Text(
+            'Kayıt başlatıldı: $channelName (${dvrDurationLabel(action)} → ${storage.label})',
+          ),
+        ),
+      );
+      // 3 saniye sonra gerçek veri akışı / hata durumunu kontrol et.
+      unawaited(Future<void>.delayed(const Duration(seconds: 3), () async {
+        await dvr.refreshStatuses();
+        final err = dvr.errorFor(rec.id);
+        final matches = dvr.recordings().where((r) => r.id == rec.id).toList();
+        final latest = matches.isEmpty ? null : matches.first;
+        if (latest != null && latest.status == 'failed') {
+          messenger?.showSnackBar(
+            SnackBar(
+              duration: const Duration(seconds: 6),
+              content: Text(
+                'Kayıt başarısız: ${err ?? "Yayın akışından veri alınamadı (sunucu tek bağlantı sınırı veya dosya yazma hatası)."}',
+              ),
+            ),
+          );
+        }
+      }));
       return rec;
     } catch (e) {
-      if (context.mounted) snack(context, '$e');
+      if (context.mounted) snack(context, 'Kayıt başlatılamadı: $e');
     }
   }
   return null;

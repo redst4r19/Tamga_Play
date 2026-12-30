@@ -114,9 +114,13 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
   Timer? _infoTimer;
   Media3VideoDiagnostics? _liveInfo;
   DateTime? _lastSeekabilityProbeAt;
-  late final _hide = ControlsHideTimer(() {
-    if (mounted) _dismissControls();
-  });
+  late final _hide = ControlsHideTimer(
+    () {
+      if (mounted) _dismissControls();
+    },
+    timeoutProvider: () =>
+        Duration(seconds: ref.read(settingsProvider).controlsHideSeconds),
+  );
   bool _adjustingSlider = false;
   final _controlPointers = <int>{};
   Duration? _pendingSeekTarget;
@@ -126,6 +130,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
   final _controlsFocus = FocusNode(debugLabel: 'player-controls');
   final _firstControlFocus = FocusNode(debugLabel: 'player-controls-first');
   final _timelineFocus = FocusNode(debugLabel: 'player-timeline');
+  final _topBackFocus = FocusNode(debugLabel: 'player-top-back');
   final _controlsOverlayKey = GlobalKey();
   bool _androidTv = false;
   Size? _media3Viewport;
@@ -1042,7 +1047,62 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
       return KeyEventResult.handled;
     }
     if (!_engineChosen) return KeyEventResult.handled;
+
+    // Kanal +/- ve medya ileri/geri parça tuşları alt bar açık veya kapalı olsa da
+    // odak durumundan bağımsız olarak her zaman çalışır (TCL + Mi Box uyumu).
+    if (e is KeyDownEvent) {
+      if (k == LogicalKeyboardKey.channelUp ||
+          k == LogicalKeyboardKey.pageUp ||
+          k == LogicalKeyboardKey.mediaTrackNext) {
+        _go(index + 1, quickBanner: !controls && live);
+        return KeyEventResult.handled;
+      }
+      if (k == LogicalKeyboardKey.channelDown ||
+          k == LogicalKeyboardKey.pageDown ||
+          k == LogicalKeyboardKey.mediaTrackPrevious) {
+        _go(index - 1, quickBanner: !controls && live);
+        return KeyEventResult.handled;
+      }
+    }
+
     if (_scrub.isActive) return _onScrubKey(e, k);
+
+    // Alt kontrol barı açıkken Yukarı/Aşağı geçişlerini tüm satırlar arasında
+    // (Üst Geri ↔ Zaman Çizgisi ↔ Alt Buton Satırı) kilitlenmeden yönet.
+    if (controls && e is KeyDownEvent && !_focus.hasPrimaryFocus) {
+      if (k == LogicalKeyboardKey.arrowUp) {
+        if (_timelineFocus.hasFocus) {
+          _topBackFocus.requestFocus();
+          _poke();
+          return KeyEventResult.handled;
+        }
+        if (_controlsFocus.hasFocus) {
+          if (!live) {
+            _timelineFocus.requestFocus();
+          } else {
+            _topBackFocus.requestFocus();
+          }
+          _poke();
+          return KeyEventResult.handled;
+        }
+      } else if (k == LogicalKeyboardKey.arrowDown) {
+        if (_topBackFocus.hasFocus) {
+          if (!live) {
+            _timelineFocus.requestFocus();
+          } else {
+            _firstControlFocus.requestFocus();
+          }
+          _poke();
+          return KeyEventResult.handled;
+        }
+        if (_timelineFocus.hasFocus) {
+          _firstControlFocus.requestFocus();
+          _poke();
+          return KeyEventResult.handled;
+        }
+      }
+    }
+
     if (!_focus.hasPrimaryFocus) return KeyEventResult.ignored;
     if (e is KeyRepeatEvent) {
       _poke();
@@ -1082,12 +1142,6 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
         return KeyEventResult.handled;
       }
       volume(-5);
-    } else if (k == LogicalKeyboardKey.pageUp || k == LogicalKeyboardKey.channelUp) {
-      _go(index + 1, quickBanner: !controls && live);
-      if (live && !controls) return KeyEventResult.handled;
-    } else if (k == LogicalKeyboardKey.pageDown || k == LogicalKeyboardKey.channelDown) {
-      _go(index - 1, quickBanner: !controls && live);
-      if (live && !controls) return KeyEventResult.handled;
     } else if (k == LogicalKeyboardKey.keyM) {
       final v = _volume;
       if (v > 0) {
@@ -1413,26 +1467,32 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
                     left: 0,
                     right: 0,
                     bottom: 0,
-                    child: Focus(
-                      focusNode: _controlsFocus,
-                      child: ControlKeyActivity(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () {
+                        _poke();
+                        if (!_controlsFocus.hasFocus) {
+                          _firstControlFocus.requestFocus();
+                        }
+                      },
+                      child: Focus(
                         focusNode: _controlsFocus,
-                        onActivity: _scheduleHide,
-                        child: Listener(
-                          onPointerDown: (event) {
-                            _controlPointers.add(event.pointer);
-                            _poke();
-                          },
-                          onPointerUp: (event) {
-                            _controlPointers.remove(event.pointer);
-                            if (controls) _poke();
-                          },
-                          onPointerCancel: (event) {
-                            _controlPointers.remove(event.pointer);
-                            if (controls) _poke();
-                          },
-                          child: FocusTraversalGroup(
-                            policy: ReadingOrderTraversalPolicy(),
+                        child: ControlKeyActivity(
+                          focusNode: _controlsFocus,
+                          onActivity: _scheduleHide,
+                          child: Listener(
+                            onPointerDown: (event) {
+                              _controlPointers.add(event.pointer);
+                              _poke();
+                            },
+                            onPointerUp: (event) {
+                              _controlPointers.remove(event.pointer);
+                              if (controls) _poke();
+                            },
+                            onPointerCancel: (event) {
+                              _controlPointers.remove(event.pointer);
+                              if (controls) _poke();
+                            },
                             child: _overlay(),
                           ),
                         ),
@@ -1845,11 +1905,38 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
           children: [
             IconButton(
               key: const Key('player-top-back'),
+              focusNode: _topBackFocus,
               visualDensity: VisualDensity.compact,
               tooltip: 'Geri',
               icon: const Icon(Icons.arrow_back, color: Colors.white),
               onPressed: _popPlayer,
             ),
+            if (_activeDvrRecordingId != null)
+              Container(
+                margin: const EdgeInsets.only(right: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: .72),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: TamgaUiTokens.liveRed, width: 1.3),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.fiber_manual_record,
+                        color: TamgaUiTokens.liveRed, size: 11),
+                    SizedBox(width: 4),
+                    Text(
+                      'KAYIT',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ClipRRect(
               borderRadius: BorderRadius.circular(6),
               child: Image.asset(
@@ -2585,6 +2672,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
     _controlsFocus.dispose();
     _firstControlFocus.dispose();
     _timelineFocus.dispose();
+    _topBackFocus.dispose();
     unawaited(_disposeMedia3());
     ps.dispose();
     _setWakelock(false);

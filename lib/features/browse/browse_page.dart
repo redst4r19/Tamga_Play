@@ -20,6 +20,7 @@ import '../../core/util/live_preview.dart';
 import '../../core/util/browse_initial_selection.dart';
 import '../../core/util/series.dart';
 import '../../core/util/text.dart';
+import '../../data/api/xtream_client.dart';
 import '../../data/content_repository.dart';
 import '../../data/net.dart';
 import '../../data/paged_source.dart';
@@ -73,16 +74,28 @@ class _State extends ConsumerState<BrowsePage> {
   bool _isAndroidTv = false,
       _previewFullscreen = false,
       _previewFullscreenControls = true,
+      _previewQuickBanner = false,
       _previewLoading = false,
+      _shortEpgLoading = false,
       _showPreviewTechInfo = false;
   final _previewBackKeyLatch = BackKeyLatch();
-  late final ControlsHideTimer _previewHide = ControlsHideTimer(() {
-    if (mounted && _previewFullscreen) {
-      setState(() => _previewFullscreenControls = false);
-    }
-  });
+  late final ControlsHideTimer _previewHide = ControlsHideTimer(
+    () {
+      if (mounted && _previewFullscreen) {
+        setState(() => _previewFullscreenControls = false);
+        _previewFullscreenFocus.requestFocus();
+      }
+    },
+    timeoutProvider: () => Duration(seconds: prefs.controlsHideSeconds),
+  );
+  Timer? _previewQuickBannerTimer;
   bool _recentFullscreenExit = false;
   Timer? _fullscreenExitTimer;
+  final FocusNode _previewFullscreenFocus = FocusNode(debugLabel: 'preview-fullscreen');
+  final FocusNode _previewReturnFocus = FocusNode(debugLabel: 'preview-return-btn');
+  final FocusNode _previewTopBackFocus = FocusNode(debugLabel: 'preview-top-back');
+  final Map<String, List<EpgProgram>> _shortEpgCache = {};
+  String? _activePreviewRecId;
   MediaItem? _previewItem;
   int? _previewIndex;
   String? _previewError;
@@ -292,6 +305,7 @@ class _State extends ConsumerState<BrowsePage> {
         _previewError = null;
       });
     }
+    unawaited(_loadShortEpgIfNeeded(item));
     await previous?.dispose();
     if (!mounted || generation != _previewGeneration) return;
 
@@ -371,7 +385,29 @@ class _State extends ConsumerState<BrowsePage> {
     return '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
   }
 
-  void _stepPreviewChannel(int delta) {
+  Future<void> _loadShortEpgIfNeeded(MediaItem item) async {
+    final epgId = item.epgId;
+    if (epgId != null &&
+        epgId.isNotEmpty &&
+        repo.schedule(item.serverId, epgId, hours: 12).isNotEmpty) {
+      return;
+    }
+    if (server.type != SourceType.xtream) return;
+    if (_shortEpgCache.containsKey(item.extId)) return;
+    if (mounted) setState(() => _shortEpgLoading = true);
+    try {
+      final list = await XtreamClient.of(server).shortEpg(item.extId);
+      _shortEpgCache[item.extId] = list;
+    } catch (_) {
+      _shortEpgCache[item.extId] = const [];
+    } finally {
+      if (mounted && _previewItem?.id == item.id) {
+        setState(() => _shortEpgLoading = false);
+      }
+    }
+  }
+
+  void _stepPreviewChannel(int delta, {bool quickBanner = false}) {
     final current = _previewIndex;
     if (current == null) return;
     final nextIdx = current + delta;
@@ -379,22 +415,57 @@ class _State extends ConsumerState<BrowsePage> {
     final nextItem = src.at(nextIdx);
     if (nextItem != null) {
       unawaited(_previewLiveChannel(nextItem, index: nextIdx));
+      if (quickBanner && _previewFullscreen && !_previewFullscreenControls) {
+        _previewQuickBannerTimer?.cancel();
+        if (mounted) setState(() => _previewQuickBanner = true);
+        _previewQuickBannerTimer = Timer(const Duration(seconds: 3), () {
+          if (mounted) setState(() => _previewQuickBanner = false);
+        });
+      }
     }
   }
 
   void _enterPreviewFullscreen() {
+    _previewQuickBannerTimer?.cancel();
     setState(() {
       _previewFullscreen = true;
       _previewFullscreenControls = true;
+      _previewQuickBanner = false;
     });
     _previewHide.reset(suspended: false);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _previewFullscreen && _previewFullscreenControls) {
+        _previewReturnFocus.requestFocus();
+      }
+    });
   }
 
   void _pokePreviewFullscreenControls() {
-    if (!_previewFullscreenControls && mounted) {
-      setState(() => _previewFullscreenControls = true);
+    _previewQuickBannerTimer?.cancel();
+    final wasHidden = !_previewFullscreenControls;
+    if ((!_previewFullscreenControls || _previewQuickBanner) && mounted) {
+      setState(() {
+        _previewFullscreenControls = true;
+        _previewQuickBanner = false;
+      });
     }
     _previewHide.reset(suspended: false);
+    if (wasHidden) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _previewFullscreen && _previewFullscreenControls) {
+          _previewReturnFocus.requestFocus();
+        }
+      });
+    }
+  }
+
+  void _dismissPreviewFullscreenControls() {
+    _previewHide.cancel();
+    _previewBackKeyLatch.release();
+    if (mounted) {
+      setState(() => _previewFullscreenControls = false);
+      _previewFullscreenFocus.requestFocus();
+    }
   }
 
   Widget _liveThemeTopLogo({double size = 40}) {
@@ -437,25 +508,39 @@ class _State extends ConsumerState<BrowsePage> {
   Future<void> _recordPreviewItem({required bool fromFullscreen}) async {
     final item = _previewItem;
     if (item == null) return;
+    final activeId = _activePreviewRecId;
+    if (activeId != null) {
+      await ref.read(dvrProvider).stopRecording(activeId);
+      if (mounted) {
+        setState(() => _activePreviewRecId = null);
+        snack(context, 'Kayıt durduruldu ve Kayıtlar listesine kaydedildi.');
+      }
+      if (mounted && fromFullscreen) _pokePreviewFullscreenControls();
+      return;
+    }
     final entry = PlayEntry.fromItem(server, item, liveFmt: prefs.liveFormat);
     if (fromFullscreen) _previewHide.cancel();
-    await showDvrRecordDialog(
+    final rec = await showDvrRecordDialog(
       context,
       ref,
       channelName: item.name,
       streamUrl: entry.url,
       headers: entry.httpHeaders,
     );
+    if (mounted && rec != null) {
+      setState(() => _activePreviewRecId = rec.id);
+    }
     if (mounted && fromFullscreen) _pokePreviewFullscreenControls();
   }
 
   Widget _previewEpgTimeline(MediaItem? item) {
     final epgId = item?.epgId;
-    if (item == null || epgId == null || epgId.isEmpty) {
-      return const SizedBox.shrink();
-    }
-    final programs = repo.schedule(item.serverId, epgId, hours: 12);
-    if (programs.isEmpty) return const SizedBox.shrink();
+    final localPrograms = (item != null && epgId != null && epgId.isNotEmpty)
+        ? repo.schedule(item.serverId, epgId, hours: 12)
+        : const <EpgProgram>[];
+    final programs = localPrograms.isNotEmpty
+        ? localPrograms
+        : (item != null ? (_shortEpgCache[item.extId] ?? const <EpgProgram>[]) : const <EpgProgram>[]);
     final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     final shown = programs.take(6).toList();
     return Container(
@@ -481,7 +566,55 @@ class _State extends ConsumerState<BrowsePage> {
             ],
           ),
           const SizedBox(height: 6),
-          for (var i = 0; i < shown.length; i++) ...[
+          if (item == null)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 6),
+              child: Text(
+                'Yayın akışını görmek için bir kanal seçin.',
+                style: TextStyle(color: TamgaUiTokens.textSecondary, fontSize: 12),
+              ),
+            )
+          else if (_shortEpgLoading && shown.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 6),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                  SizedBox(width: 8),
+                  Text(
+                    'Yayın akışı kontrol ediliyor…',
+                    style: TextStyle(color: TamgaUiTokens.textSecondary, fontSize: 12),
+                  ),
+                ],
+              ),
+            )
+          else if (shown.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 6),
+              child: Row(
+                children: [
+                  Icon(Icons.event_busy_outlined,
+                      size: 15, color: TamgaUiTokens.textSecondary),
+                  SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Yayın akışı bilgisi yok',
+                      style: TextStyle(
+                        color: TamgaUiTokens.textSecondary,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else
+            for (var i = 0; i < shown.length; i++) ...[
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 3),
               child: Column(
@@ -811,119 +944,260 @@ class _State extends ConsumerState<BrowsePage> {
           children: [
             Positioned.fill(child: RepaintBoundary(child: _previewVideo())),
             _liveThemeTopLogo(size: 42),
-            if (_previewFullscreenControls)
-              Align(
-                alignment: Alignment.bottomCenter,
+            if (_activePreviewRecId != null)
+              Positioned(
+                top: 14,
+                right: 16,
                 child: SafeArea(
-                  top: false,
+                  bottom: false,
                   child: Container(
-                    margin: const EdgeInsets.all(16),
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                    decoration: TamgaUiTokens.glassPanel(
-                      context: context,
-                      surfaceColor: TamgaUiTokens.glassSurfaceFor(context, strong: true),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: .72),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: TamgaUiTokens.liveRed, width: 1.4),
                     ),
-                    child: Column(
+                    child: const Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Row(
-                          children: [
-                            if (_previewIndex != null)
-                              Container(
-                                margin: const EdgeInsets.only(right: 10),
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                decoration: BoxDecoration(
-                                  color: TamgaUiTokens.focusAmber.withValues(alpha: .22),
-                                  borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(
-                                    color: TamgaUiTokens.focusAmber,
-                                    width: 1.5,
-                                  ),
+                        Icon(Icons.fiber_manual_record,
+                            color: TamgaUiTokens.liveRed, size: 12),
+                        SizedBox(width: 5),
+                        Text(
+                          'KAYIT',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: .6,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            if (!_previewFullscreenControls && _previewQuickBanner && item != null)
+              Positioned(
+                left: 16,
+                bottom: 20,
+                right: 16,
+                child: Align(
+                  alignment: Alignment.bottomLeft,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 460),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      decoration: TamgaUiTokens.glassPanel(
+                        context: context,
+                        surfaceColor:
+                            TamgaUiTokens.glassSurfaceFor(context, strong: true),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (_previewIndex != null)
+                            Container(
+                              margin: const EdgeInsets.only(right: 10),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 9, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: TamgaUiTokens.focusAmber.withValues(alpha: .22),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color: TamgaUiTokens.focusAmber,
+                                  width: 1.5,
                                 ),
-                                child: Text(
-                                  '${_previewIndex! + 1}',
+                              ),
+                              child: Text(
+                                '${_previewIndex! + 1}',
+                                style: const TextStyle(
+                                  color: TamgaUiTokens.focusAmber,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 15,
+                                ),
+                              ),
+                            ),
+                          if (item.logo != null && item.logo!.isNotEmpty) ...[
+                            PosterImage(item.logo, size: 34, fit: BoxFit.contain),
+                            const SizedBox(width: 10),
+                          ],
+                          Expanded(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  item.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
-                                    color: TamgaUiTokens.focusAmber,
+                                    color: TamgaUiTokens.textPrimary,
                                     fontWeight: FontWeight.w800,
                                     fontSize: 15,
                                   ),
                                 ),
-                              ),
-                            if (item?.logo != null && item!.logo!.isNotEmpty) ...[
-                              PosterImage(item.logo, size: 36, fit: BoxFit.contain),
-                              const SizedBox(width: 10),
-                            ],
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    item?.name ?? 'Canlı TV',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      color: TamgaUiTokens.textPrimary,
-                                      fontSize: 17,
-                                      fontWeight: FontWeight.w700,
+                                const SizedBox(height: 2),
+                                NowNextBar(repo: repo, item: item),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            if (_previewFullscreenControls)
+              Positioned(
+                top: 10,
+                left: 10,
+                child: SafeArea(
+                  bottom: false,
+                  child: IconButton(
+                    focusNode: _previewTopBackFocus,
+                    tooltip: 'Ön İzlemeye Dön',
+                    icon: const Icon(Icons.arrow_back, color: Colors.white),
+                    onPressed: _leavePreviewFullscreen,
+                  ),
+                ),
+              ),
+            if (_previewFullscreenControls)
+              Align(
+                alignment: Alignment.bottomCenter,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () {
+                    _pokePreviewFullscreenControls();
+                    if (!_previewFullscreenFocus.hasFocus) {
+                      _previewReturnFocus.requestFocus();
+                    }
+                  },
+                  child: SafeArea(
+                    top: false,
+                    child: Container(
+                      margin: const EdgeInsets.all(16),
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      decoration: TamgaUiTokens.glassPanel(
+                        context: context,
+                        surfaceColor:
+                            TamgaUiTokens.glassSurfaceFor(context, strong: true),
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Row(
+                            children: [
+                              if (_previewIndex != null)
+                                Container(
+                                  margin: const EdgeInsets.only(right: 10),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 10, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color:
+                                        TamgaUiTokens.focusAmber.withValues(alpha: .22),
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(
+                                      color: TamgaUiTokens.focusAmber,
+                                      width: 1.5,
                                     ),
                                   ),
-                                  if (item != null) ...[
-                                    const SizedBox(height: 3),
-                                    NowNextBar(repo: repo, item: item),
+                                  child: Text(
+                                    '${_previewIndex! + 1}',
+                                    style: const TextStyle(
+                                      color: TamgaUiTokens.focusAmber,
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 15,
+                                    ),
+                                  ),
+                                ),
+                              if (item?.logo != null && item!.logo!.isNotEmpty) ...[
+                                PosterImage(item.logo, size: 36, fit: BoxFit.contain),
+                                const SizedBox(width: 10),
+                              ],
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      item?.name ?? 'Canlı TV',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: TamgaUiTokens.textPrimary,
+                                        fontSize: 17,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    if (item != null) ...[
+                                      const SizedBox(height: 3),
+                                      NowNextBar(repo: repo, item: item),
+                                    ],
                                   ],
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: Row(
-                            children: [
-                              IconButton(
-                                tooltip: 'Önceki kanal',
-                                onPressed: (_previewIndex ?? 0) > 0
-                                    ? () {
-                                        _stepPreviewChannel(-1);
-                                        _pokePreviewFullscreenControls();
-                                      }
-                                    : null,
-                                icon: const Icon(Icons.skip_previous, color: Colors.white),
-                              ),
-                              _previewPlayPause(controller, color: Colors.white),
-                              IconButton(
-                                tooltip: 'Sonraki kanal',
-                                onPressed: _previewIndex != null && _previewIndex! + 1 < src.total
-                                    ? () {
-                                        _stepPreviewChannel(1);
-                                        _pokePreviewFullscreenControls();
-                                      }
-                                    : null,
-                                icon: const Icon(Icons.skip_next, color: Colors.white),
-                              ),
-                              IconButton(
-                                tooltip: 'Kaydet (DVR)',
-                                onPressed: item == null
-                                    ? null
-                                    : () => _recordPreviewItem(fromFullscreen: true),
-                                icon: const Icon(Icons.fiber_manual_record,
-                                    color: TamgaUiTokens.liveRed),
-                              ),
-                              const SizedBox(width: 8),
-                              OutlinedButton.icon(
-                                autofocus: true,
-                                onPressed: _leavePreviewFullscreen,
-                                icon: const Icon(Icons.fullscreen_exit, color: Colors.white, size: 18),
-                                label: const Text(
-                                  'Ön İzlemeye Dön',
-                                  style: TextStyle(color: Colors.white),
                                 ),
                               ),
                             ],
                           ),
-                        ),
-                      ],
+                          const SizedBox(height: 8),
+                          SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              children: [
+                                IconButton(
+                                  tooltip: 'Önceki kanal',
+                                  onPressed: (_previewIndex ?? 0) > 0
+                                      ? () {
+                                          _stepPreviewChannel(-1);
+                                          _pokePreviewFullscreenControls();
+                                        }
+                                      : null,
+                                  icon: const Icon(Icons.skip_previous,
+                                      color: Colors.white),
+                                ),
+                                _previewPlayPause(controller, color: Colors.white),
+                                IconButton(
+                                  tooltip: 'Sonraki kanal',
+                                  onPressed: _previewIndex != null &&
+                                          _previewIndex! + 1 < src.total
+                                      ? () {
+                                          _stepPreviewChannel(1);
+                                          _pokePreviewFullscreenControls();
+                                        }
+                                      : null,
+                                  icon:
+                                      const Icon(Icons.skip_next, color: Colors.white),
+                                ),
+                                IconButton(
+                                  tooltip: _activePreviewRecId != null
+                                      ? 'Kaydı durdur'
+                                      : 'Kaydet (DVR)',
+                                  onPressed: item == null
+                                      ? null
+                                      : () => _recordPreviewItem(fromFullscreen: true),
+                                  icon: Icon(
+                                    _activePreviewRecId != null
+                                        ? Icons.stop_circle
+                                        : Icons.fiber_manual_record,
+                                    color: TamgaUiTokens.liveRed,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                OutlinedButton.icon(
+                                  focusNode: _previewReturnFocus,
+                                  autofocus: true,
+                                  onPressed: _leavePreviewFullscreen,
+                                  icon: const Icon(Icons.fullscreen_exit,
+                                      color: Colors.white, size: 18),
+                                  label: const Text(
+                                    'Ön İzlemeye Dön',
+                                    style: TextStyle(color: Colors.white),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -963,17 +1237,58 @@ class _State extends ConsumerState<BrowsePage> {
     if (event is KeyRepeatEvent && isBack) return KeyEventResult.handled;
     if (event is KeyDownEvent && isBack) {
       if (!_previewBackKeyLatch.acceptDown()) return KeyEventResult.handled;
-      _leavePreviewFullscreen();
+      if (_previewFullscreenControls) {
+        _dismissPreviewFullscreenControls();
+      } else {
+        _leavePreviewFullscreen();
+      }
       return KeyEventResult.handled;
     }
     if (event is KeyDownEvent) {
-      final isConfirm = k == LogicalKeyboardKey.select ||
-          k == LogicalKeyboardKey.enter ||
-          k == LogicalKeyboardKey.numpadEnter ||
-          k == LogicalKeyboardKey.space;
+      final isChUp = k == LogicalKeyboardKey.channelUp ||
+          k == LogicalKeyboardKey.pageUp ||
+          k == LogicalKeyboardKey.mediaTrackNext;
+      final isChDown = k == LogicalKeyboardKey.channelDown ||
+          k == LogicalKeyboardKey.pageDown ||
+          k == LogicalKeyboardKey.mediaTrackPrevious;
+      if (isChUp) {
+        _stepPreviewChannel(1, quickBanner: !_previewFullscreenControls);
+        if (_previewFullscreenControls) _previewHide.reset(suspended: false);
+        return KeyEventResult.handled;
+      }
+      if (isChDown) {
+        _stepPreviewChannel(-1, quickBanner: !_previewFullscreenControls);
+        if (_previewFullscreenControls) _previewHide.reset(suspended: false);
+        return KeyEventResult.handled;
+      }
+
       if (!_previewFullscreenControls) {
+        if (k == LogicalKeyboardKey.arrowUp) {
+          _stepPreviewChannel(1, quickBanner: true);
+          return KeyEventResult.handled;
+        }
+        if (k == LogicalKeyboardKey.arrowDown) {
+          _stepPreviewChannel(-1, quickBanner: true);
+          return KeyEventResult.handled;
+        }
+        final isConfirm = k == LogicalKeyboardKey.select ||
+            k == LogicalKeyboardKey.enter ||
+            k == LogicalKeyboardKey.numpadEnter ||
+            k == LogicalKeyboardKey.space;
         _pokePreviewFullscreenControls();
         return isConfirm ? KeyEventResult.handled : KeyEventResult.ignored;
+      }
+
+      // Alt bar açıkken Yukarı/Aşağı üst Geri düğmesi ile alt kontrol satırı arasında net geçiş sağlar.
+      if (k == LogicalKeyboardKey.arrowUp && !_previewTopBackFocus.hasFocus) {
+        _previewTopBackFocus.requestFocus();
+        _previewHide.reset(suspended: false);
+        return KeyEventResult.handled;
+      }
+      if (k == LogicalKeyboardKey.arrowDown && _previewTopBackFocus.hasFocus) {
+        _previewReturnFocus.requestFocus();
+        _previewHide.reset(suspended: false);
+        return KeyEventResult.handled;
       }
       _previewHide.reset(suspended: false);
     }
@@ -1371,11 +1686,16 @@ class _State extends ConsumerState<BrowsePage> {
         canPop: !_previewFullscreen && !_recentFullscreenExit,
         onPopInvokedWithResult: (didPop, _) {
           if (!didPop && _previewFullscreen) {
-            _leavePreviewFullscreen();
+            if (_previewFullscreenControls) {
+              _dismissPreviewFullscreenControls();
+            } else {
+              _leavePreviewFullscreen();
+            }
           }
         },
         child: _previewFullscreen
             ? Focus(
+                focusNode: _previewFullscreenFocus,
                 autofocus: true,
                 onKeyEvent: _onPreviewFullscreenKey,
                 child: _previewFullscreenView(),
@@ -1412,7 +1732,11 @@ class _State extends ConsumerState<BrowsePage> {
   @override
   void dispose() {
     _previewHide.cancel();
+    _previewQuickBannerTimer?.cancel();
     _fullscreenExitTimer?.cancel();
+    _previewFullscreenFocus.dispose();
+    _previewReturnFocus.dispose();
+    _previewTopBackFocus.dispose();
     _previewGeneration++;
     final controller = _previewController;
     if (controller != null) unawaited(controller.dispose());

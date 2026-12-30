@@ -190,7 +190,7 @@ class _TamgaSplashState extends State<TamgaSplash> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'V1.02',
+                  'V1.03',
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w700,

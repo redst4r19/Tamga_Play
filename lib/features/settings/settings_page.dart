@@ -13,9 +13,11 @@ import '../../core/playback_engine.dart';
 import '../../core/providers.dart';
 import '../../core/tamga_themes.dart';
 import '../../core/tamga_ui_tokens.dart';
+import '../../core/util/controls_hide_timer.dart';
 import '../common/cinema.dart';
 import '../common/pin_dialog.dart';
 import '../common/widgets.dart';
+import '../dvr/dvr_dialogs.dart';
 import '../dvr/recordings_page.dart';
 import '../player/player_service.dart';
 import 'backup_service.dart';
@@ -67,16 +69,9 @@ class _State extends ConsumerState<SettingsPage> {
     }
   }
 
-  Future<void> _pickDvrSafStorage() async {
-    try {
-      final cfg = await ref.read(dvrProvider).pickSafStorageTree();
-      if (mounted && cfg != null) {
-        setState(() {});
-        snack(context, 'Kayıt depolama seçildi: ${cfg.label}');
-      }
-    } catch (e) {
-      if (mounted) snack(context, '$e');
-    }
+  Future<void> _pickDvrStorage() async {
+    await showDvrStoragePickerDialog(context, ref);
+    if (mounted) setState(() {});
   }
 
   Future<void> _useLocalDvrStorage() async {
@@ -155,12 +150,12 @@ class _State extends ConsumerState<SettingsPage> {
                   const CinemaSectionTitle('Canlı TV Kayıt (DVR) ve Depolama'),
                   TamgaFocusableTile(
                     leading: const Icon(Icons.usb),
-                    title: 'Kayıt Depolama (Harici USB / HDD - SAF)',
+                    title: 'Kayıt Depolama Seç (USB / HDD / Cihaz)',
                     subtitle: dvrStorage.isConfigured
                         ? 'Aktif: ${dvrStorage.label}'
-                        : 'Seçilmedi — USB bellek, harici disk veya klasör seçin',
+                        : 'Seçilmedi — takılı USB bellek, harici disk veya cihaz klasörü seçin',
                     trailing: const Icon(Icons.folder_open),
-                    onTap: _pickDvrSafStorage,
+                    onTap: _pickDvrStorage,
                   ),
                   TamgaFocusableTile(
                     leading: const Icon(Icons.sd_storage_outlined),
@@ -268,6 +263,26 @@ class _State extends ConsumerState<SettingsPage> {
                             DropdownMenuItem(value: q, child: Text(q.label)),
                         ],
                         onChanged: (q) => setState(() => s.quality = q ?? s.quality),
+                      ),
+                    ),
+                  ),
+                  _FocusableSettingsFrame(
+                    child: ListTile(
+                      leading: const Icon(Icons.timer_outlined),
+                      title: const Text('Alt kontrol barı bekleme süresi'),
+                      subtitle: const Text(
+                        'Canlı TV, film ve dizilerde kontrol barının ekranda kalma süresi (varsayılan 5 sn).',
+                      ),
+                      trailing: DropdownButton<int>(
+                        value: s.controlsHideSeconds,
+                        items: [
+                          for (final sec in kControlsHideSecondsOptions)
+                            DropdownMenuItem(value: sec, child: Text('$sec sn')),
+                        ],
+                        onChanged: (sec) {
+                          if (sec == null) return;
+                          setState(() => s.controlsHideSeconds = sec);
+                        },
                       ),
                     ),
                   ),

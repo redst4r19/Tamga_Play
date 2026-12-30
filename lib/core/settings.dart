@@ -6,6 +6,7 @@ import 'package:sqlite3/sqlite3.dart' show Database;
 
 import 'models.dart';
 import 'playback_engine.dart';
+import 'util/controls_hide_timer.dart';
 
 /// Anahtar/değer ayarlar (SQLite `settings` tablosu).
 class SettingsStore {
@@ -59,6 +60,20 @@ class SettingsStore {
         orElse: () => AspectMode.fit,
       );
   set aspectMode(AspectMode v) => write('aspect_mode', v.name);
+
+  /// Tüm oynatıcılarda alt kontrol barının otomatik gizlenme süresi (sn).
+  int get controlsHideSeconds {
+    final raw = int.tryParse(read('controls_hide_seconds') ?? '');
+    if (raw != null && kControlsHideSecondsOptions.contains(raw)) return raw;
+    return kDefaultControlsHideSeconds;
+  }
+
+  set controlsHideSeconds(int seconds) {
+    final normalized = kControlsHideSecondsOptions.contains(seconds)
+        ? seconds
+        : kDefaultControlsHideSeconds;
+    write('controls_hide_seconds', '$normalized');
+  }
 
   /// Düşük bellek modu: Xtream içeriğini kategori kategori çeker (tepe RAM düşer, süre uzar).
   bool get lowMemorySync => _bool('low_mem_sync', false);

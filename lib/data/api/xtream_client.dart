@@ -149,6 +149,68 @@ class XtreamClient {
   String get xmltvUrl =>
       '$base/xmltv.php?username=${Uri.encodeQueryComponent(user)}&password=${Uri.encodeQueryComponent(pass)}';
 
+  /// Tek bir canlı kanal için hafif Xtream kısa yayın akışını (`get_short_epg`) çeker.
+  /// Büyük `xmltv.php` dosyası kapalı olan panellerde bile canlı ön izleme EPG'sini sağlar.
+  Future<List<EpgProgram>> shortEpg(
+    String streamId, {
+    int limit = 8,
+    Duration timeout = const Duration(seconds: 6),
+  }) async {
+    if (streamId.trim().isEmpty) return const [];
+    final j = await _get(
+      {
+        'action': 'get_short_epg',
+        'stream_id': streamId.trim(),
+        'limit': '$limit',
+      },
+      timeout: timeout,
+    );
+    final listings = (j is Map && j['epg_listings'] is List)
+        ? j['epg_listings'] as List
+        : const [];
+    final out = <EpgProgram>[];
+    for (final raw in listings) {
+      if (raw is! Map) continue;
+      final start = _epgEpoch(raw['start_timestamp'], raw['start']);
+      final end = _epgEpoch(raw['stop_timestamp'], raw['end']);
+      final title = _decodeMaybeBase64(str(raw['title']) ?? '').trim();
+      if (start == null || end == null || end <= start || title.isEmpty) continue;
+      final descr = _decodeMaybeBase64(str(raw['description']) ?? '').trim();
+      out.add(EpgProgram(
+        start: start,
+        end: end,
+        title: title,
+        descr: descr.isEmpty ? null : descr,
+      ));
+    }
+    out.sort((a, b) => a.start.compareTo(b.start));
+    return out;
+  }
+
+  static int? _epgEpoch(dynamic tsRaw, dynamic dtRaw) {
+    final ts = toInt(tsRaw);
+    if (ts > 1000000000) return ts;
+    final text = str(dtRaw);
+    if (text == null || text.isEmpty) return null;
+    final parsed = DateTime.tryParse(text.replaceFirst(' ', 'T'));
+    return parsed == null ? null : parsed.millisecondsSinceEpoch ~/ 1000;
+  }
+
+  static String _decodeMaybeBase64(String input) {
+    final trimmed = input.trim();
+    if (trimmed.isEmpty) return '';
+    // Xtream panelleri genellikle base64 döner; geçerli UTF-8 ise çöz, değilse ham metni koru.
+    if (trimmed.length >= 4 &&
+        trimmed.length % 4 == 0 &&
+        RegExp(r'^[A-Za-z0-9+/]+={0,2}$').hasMatch(trimmed)) {
+      try {
+        final decoded = utf8.decode(base64Decode(trimmed), allowMalformed: false);
+        if (decoded.trim().isNotEmpty) return decoded;
+      } catch (_) {}
+    }
+    return trimmed;
+  }
+
   // ───── Detay ─────
   Future<ContentDetail> movieInfo(String id) async {
     final j = await _get({'action': 'get_vod_info', 'vod_id': id});
