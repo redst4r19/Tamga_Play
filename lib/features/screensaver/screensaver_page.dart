@@ -364,7 +364,8 @@ class _TamgaScreensaverPageState extends State<TamgaScreensaverPage>
       imageFilter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
       child: Opacity(opacity: 0.44, child: art),
     );
-    if (reduceMotion) return KeyedSubtree(key: key, child: blurred);
+    final expanded = SizedBox.expand(child: blurred);
+    if (reduceMotion) return KeyedSubtree(key: key, child: expanded);
     return KeyedSubtree(
       key: key,
       child: AnimatedBuilder(
@@ -373,7 +374,7 @@ class _TamgaScreensaverPageState extends State<TamgaScreensaverPage>
           final scale = 1.02 + (_slideAnim.value * 0.06);
           return Transform.scale(scale: scale, child: child);
         },
-        child: blurred,
+        child: expanded,
       ),
     );
   }
@@ -408,27 +409,34 @@ class _TamgaScreensaverPageState extends State<TamgaScreensaverPage>
           ),
         ),
         const SizedBox(width: 10),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'TAMGA PLAYER',
-              style: TextStyle(
-                color: TamgaUiTokens.textPrimary,
-                fontSize: 15,
-                fontWeight: FontWeight.w900,
-                letterSpacing: 2.2,
+        Flexible(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'TAMGA PLAYER',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: TamgaUiTokens.textPrimary,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 2.2,
+                ),
               ),
-            ),
-            Text(
-              'TR Sinema & Dizi Vitrini',
-              style: TextStyle(
-                color: accent.withValues(alpha: .90),
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
+              Text(
+                'TR Sinema & Dizi Vitrini',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: accent.withValues(alpha: .90),
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
         if (emblem != null) ...[
           const SizedBox(width: 12),
@@ -653,7 +661,8 @@ class _TamgaScreensaverPageState extends State<TamgaScreensaverPage>
       child: LayoutBuilder(
         builder: (context, constraints) {
           final maxH = constraints.maxHeight.isFinite ? constraints.maxHeight : 340.0;
-          final posterHeight = (maxH * (wide ? 0.86 : 0.78)).clamp(120.0, wide ? 320.0 : 210.0);
+          final posterHeight =
+              (maxH * (wide ? 0.84 : 0.76)).clamp(0.0, wide ? 300.0 : 200.0).toDouble();
           return Center(
             child: ConstrainedBox(
               constraints: BoxConstraints(maxWidth: wide ? 1120 : 760),
@@ -752,7 +761,7 @@ class _TamgaScreensaverPageState extends State<TamgaScreensaverPage>
             const SizedBox(width: 14),
             Expanded(
               child: SizedBox(
-                height: 54,
+                height: 58,
                 child: ListView.separated(
                   scrollDirection: Axis.horizontal,
                   itemCount: upcoming.length,
@@ -775,7 +784,7 @@ class _TamgaScreensaverPageState extends State<TamgaScreensaverPage>
                       },
                       child: Container(
                         width: wide ? 185 : 140,
-                        padding: const EdgeInsets.all(5),
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
                         decoration: BoxDecoration(
                           color: isCurrent
                               ? accent.withValues(alpha: .22)
@@ -793,8 +802,8 @@ class _TamgaScreensaverPageState extends State<TamgaScreensaverPage>
                             ClipRRect(
                               borderRadius: BorderRadius.circular(6),
                               child: SizedBox(
-                                width: 30,
-                                height: 42,
+                                width: 28,
+                                height: 38,
                                 child: entry.item.logo != null &&
                                         entry.item.logo!.isNotEmpty
                                     ? Image.network(
@@ -845,45 +854,47 @@ class _TamgaScreensaverPageState extends State<TamgaScreensaverPage>
     Color secondary,
   ) =>
       Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 148,
-              height: 148,
-              padding: const EdgeInsets.all(6),
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: LinearGradient(colors: [accent, secondary]),
-                boxShadow: [
-                  BoxShadow(color: accent.withValues(alpha: .35), blurRadius: 32),
-                ],
-              ),
-              child: ClipOval(
-                child: Image.asset(
-                  'assets/tamga_brand.jpg',
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) =>
-                      Icon(Icons.play_circle_fill, size: 72, color: accent),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 148,
+                height: 148,
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: LinearGradient(colors: [accent, secondary]),
+                  boxShadow: [
+                    BoxShadow(color: accent.withValues(alpha: .35), blurRadius: 32),
+                  ],
+                ),
+                child: ClipOval(
+                  child: Image.asset(
+                    'assets/tamga_brand.jpg',
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) =>
+                        Icon(Icons.play_circle_fill, size: 72, color: accent),
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 18),
-            const Text(
-              'Tamga Player Ekran Koruyucusu',
-              style: TextStyle(
-                color: TamgaUiTokens.textPrimary,
-                fontSize: 22,
-                fontWeight: FontWeight.w800,
+              const SizedBox(height: 18),
+              const Text(
+                'Tamga Player Ekran Koruyucusu',
+                style: TextStyle(
+                  color: TamgaUiTokens.textPrimary,
+                  fontSize: 22,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
-            ),
-            const SizedBox(height: 6),
-            const Text(
-              'TR film ve dizi tanıtımları için bir IPTV sağlayıcısı senkronize edin.\nÇıkmak için herhangi bir tuşa basın.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: TamgaUiTokens.textSecondary, fontSize: 13),
-            ),
-          ],
+              const SizedBox(height: 6),
+              const Text(
+                'TR film ve dizi tanıtımları için bir IPTV sağlayıcısı senkronize edin.\nÇıkmak için herhangi bir tuşa basın.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: TamgaUiTokens.textSecondary, fontSize: 13),
+              ),
+            ],
+          ),
         ),
       );
 }
