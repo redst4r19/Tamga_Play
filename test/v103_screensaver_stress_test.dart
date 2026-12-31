@@ -284,8 +284,8 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
       await tester.pump(const Duration(milliseconds: 50));
     }
-    // Let AnimatedSwitcher (650ms) finish transitioning cleanly.
-    await tester.pump(const Duration(milliseconds: 700));
+    // Let both AnimatedSwitchers (650ms hero, 850ms backdrop) finish cleanly.
+    await tester.pump(const Duration(milliseconds: 900));
     expect(
       tester.widget<Text>(find.byKey(const Key('screensaver-title'))).data,
       'TR Dizi 1',

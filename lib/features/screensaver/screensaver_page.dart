@@ -78,6 +78,7 @@ class _TamgaScreensaverPageState extends State<TamgaScreensaverPage>
   Timer? _clockTimer;
   DateTime _now = DateTime.now();
   int _index = 0;
+  int _transitionSeq = 0;
   bool _closing = false;
 
   TamgaScreenKeepAlive get _keepAlive =>
@@ -132,6 +133,7 @@ class _TamgaScreensaverPageState extends State<TamgaScreensaverPage>
     setState(() {
       _index = (_index + delta) % widget.entries.length;
       if (_index < 0) _index += widget.entries.length;
+      _transitionSeq++;
     });
     _slideAnim
       ..reset()
@@ -272,7 +274,7 @@ class _TamgaScreensaverPageState extends State<TamgaScreensaverPage>
                       ? Duration.zero
                       : const Duration(milliseconds: 850),
                   child: _backdropLayer(
-                    key: ValueKey('bg-${cur?.item.id ?? -1}'),
+                    key: ValueKey('bg-$_transitionSeq-${cur?.item.id ?? -1}'),
                     posterUrl: cur?.item.logo,
                     accent: accent,
                     secondary: secondary,
@@ -320,7 +322,7 @@ class _TamgaScreensaverPageState extends State<TamgaScreensaverPage>
                                       ? Duration.zero
                                       : const Duration(milliseconds: 650),
                                   child: _heroShowcase(
-                                    key: ValueKey('hero-${cur.item.id}'),
+                                    key: ValueKey('hero-$_transitionSeq-${cur.item.id}'),
                                     entry: cur,
                                     accent: accent,
                                     secondary: secondary,
@@ -775,7 +777,10 @@ class _TamgaScreensaverPageState extends State<TamgaScreensaverPage>
                         if (isCurrent) {
                           _openCurrent();
                         } else {
-                          setState(() => _index = targetIdx);
+                          setState(() {
+                            _index = targetIdx;
+                            _transitionSeq++;
+                          });
                           _slideAnim
                             ..reset()
                             ..forward();
