@@ -47,7 +47,7 @@ class TamgaScreensaverPage extends StatefulWidget {
 
 class _TamgaScreensaverPageState extends State<TamgaScreensaverPage>
     with SingleTickerProviderStateMixin {
-  static const _keepAliveToken = 'tamga_screensaver';
+  late final String _keepAliveToken = 'tamga_screensaver_${identityHashCode(this)}';
   static const _monthsTr = [
     'Ocak',
     'Şubat',
@@ -105,6 +105,17 @@ class _TamgaScreensaverPageState extends State<TamgaScreensaverPage>
       if (mounted) setState(() => _now = DateTime.now());
     });
     _prefetchCurrentDetail();
+  }
+
+  @override
+  void didUpdateWidget(covariant TamgaScreensaverPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.entries.isEmpty) {
+      _index = 0;
+      _slideAnim.stop();
+    } else if (_index >= widget.entries.length) {
+      _index = 0;
+    }
   }
 
   @override

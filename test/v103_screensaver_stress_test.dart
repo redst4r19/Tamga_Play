@@ -297,10 +297,11 @@ void main() {
     await tester.pump();
     expect(opened?.id, 2);
 
-    // Test clean dismissal on Back & empty fallback.
+    // Test clean dismissal on Back & empty fallback (fresh widget key -> fresh State).
     await tester.pumpWidget(MaterialApp(
       theme: tamgaTheme(0),
       home: TamgaScreensaverPage(
+        key: const ValueKey('empty-screensaver'),
         entries: const [],
         fetchMetadata: false,
         keepAlive: keepAlive,

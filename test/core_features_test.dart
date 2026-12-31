@@ -478,10 +478,11 @@ void main() {
       });
       addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
 
+      final settings = SettingsStore(db)..controlsHideSeconds = 10;
       await tester.pumpWidget(ProviderScope(
         overrides: [
           repoProvider.overrideWithValue(ContentRepo(db)),
-          settingsProvider.overrideWithValue(SettingsStore(db)),
+          settingsProvider.overrideWithValue(settings),
         ],
         child: MaterialApp(
           home: PlayerPage(
