@@ -30,6 +30,7 @@ class TamgaScreensaverPage extends StatefulWidget {
     this.onOpenItem,
     this.onDismiss,
     this.fetchMetadata = true,
+    this.keepAlive,
   });
 
   final List<ScreensaverEntry> entries;
@@ -38,6 +39,7 @@ class TamgaScreensaverPage extends StatefulWidget {
   final void Function(MediaItem item)? onOpenItem;
   final VoidCallback? onDismiss;
   final bool fetchMetadata;
+  final TamgaScreenKeepAlive? keepAlive;
 
   @override
   State<TamgaScreensaverPage> createState() => _TamgaScreensaverPageState();
@@ -78,13 +80,16 @@ class _TamgaScreensaverPageState extends State<TamgaScreensaverPage>
   int _index = 0;
   bool _closing = false;
 
+  TamgaScreenKeepAlive get _keepAlive =>
+      widget.keepAlive ?? TamgaScreenKeepAlive.instance;
+
   ScreensaverEntry? get _current =>
       widget.entries.isEmpty ? null : widget.entries[_index % widget.entries.length];
 
   @override
   void initState() {
     super.initState();
-    TamgaScreenKeepAlive.instance.acquire(_keepAliveToken, isPlayback: false);
+    _keepAlive.acquire(_keepAliveToken, isPlayback: false);
     _slideAnim = AnimationController(
       vsync: this,
       duration: widget.slideDuration,
@@ -107,7 +112,7 @@ class _TamgaScreensaverPageState extends State<TamgaScreensaverPage>
     _clockTimer?.cancel();
     _slideAnim.dispose();
     _focus.dispose();
-    TamgaScreenKeepAlive.instance.release(_keepAliveToken);
+    _keepAlive.release(_keepAliveToken);
     super.dispose();
   }
 
@@ -632,34 +637,30 @@ class _TamgaScreensaverPageState extends State<TamgaScreensaverPage>
       ],
     );
 
-    if (!wide) {
-      return KeyedSubtree(
-        key: key,
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            SizedBox(height: 220, child: posterCard),
-            const SizedBox(width: 18),
-            Expanded(child: infoColumn),
-          ],
-        ),
-      );
-    }
-
     return KeyedSubtree(
       key: key,
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1120),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              SizedBox(height: 330, child: posterCard),
-              const SizedBox(width: 36),
-              Expanded(child: infoColumn),
-            ],
-          ),
-        ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final maxH = constraints.maxHeight.isFinite ? constraints.maxHeight : 340.0;
+          final posterHeight = (maxH * (wide ? 0.86 : 0.78)).clamp(120.0, wide ? 320.0 : 210.0);
+          return Center(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: wide ? 1120 : 760),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  SizedBox(height: posterHeight, child: posterCard),
+                  SizedBox(width: wide ? 36 : 18),
+                  Expanded(
+                    child: SingleChildScrollView(
+                      child: infoColumn,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
       ),
     );
   }

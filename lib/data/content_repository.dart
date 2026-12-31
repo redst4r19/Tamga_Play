@@ -175,18 +175,20 @@ class ContentRepo {
     }
   }
 
+  String _nonAdultCategorySql(String alias) =>
+      "LOWER($alias.name) NOT LIKE '%18+%' "
+      "AND LOWER($alias.name) NOT LIKE '%+18%' "
+      "AND LOWER($alias.name) NOT LIKE '%adult%' "
+      "AND LOWER($alias.name) NOT LIKE '%xxx%' "
+      "AND LOWER($alias.name) NOT LIKE '%erotic%' "
+      "AND LOWER($alias.name) NOT LIKE '%erotik%' "
+      "AND LOWER($alias.name) NOT LIKE '%porn%' "
+      "AND LOWER($alias.name) NOT LIKE '%yetiskin%' "
+      "AND LOWER($alias.name) NOT LIKE '%yetişkin%'";
+
   String _categoryVisibilitySql(String alias) {
     if (!isKidsRestricted) return '$alias.hidden=0';
-    return "$alias.hidden=0 AND $alias.locked=0 "
-        "AND LOWER($alias.name) NOT LIKE '%18+%' "
-        "AND LOWER($alias.name) NOT LIKE '%+18%' "
-        "AND LOWER($alias.name) NOT LIKE '%adult%' "
-        "AND LOWER($alias.name) NOT LIKE '%xxx%' "
-        "AND LOWER($alias.name) NOT LIKE '%erotic%' "
-        "AND LOWER($alias.name) NOT LIKE '%erotik%' "
-        "AND LOWER($alias.name) NOT LIKE '%porn%' "
-        "AND LOWER($alias.name) NOT LIKE '%yetiskin%' "
-        "AND LOWER($alias.name) NOT LIKE '%yetişkin%'";
+    return '$alias.hidden=0 AND $alias.locked=0 AND ${_nonAdultCategorySql(alias)}';
   }
 
   // ───────────────────────── Sunucular ─────────────────────────
@@ -778,7 +780,7 @@ class ContentRepo {
     int limit = 30,
   }) {
     final vis = _categoryVisibilitySql('c');
-    final safeFilter = '$vis AND c.locked=0 AND c.is_tr=1';
+    final safeFilter = '$vis AND c.locked=0 AND c.is_tr=1 AND ${_nonAdultCategorySql('c')}';
     final movies = db.select(
       'SELECT i.*, c.name AS cat_name FROM items i '
       'JOIN v_categories c ON c.id=i.category_id AND $safeFilter '
@@ -790,8 +792,9 @@ class ContentRepo {
       'SELECT i.*, c.name AS cat_name FROM items i '
       'JOIN v_categories c ON c.id=i.category_id AND $safeFilter '
       "WHERE i.server_id=? AND i.section='series' AND i.logo IS NOT NULL AND i.logo<>'' "
-      'ORDER BY i.rating DESC, i.added_ts DESC, i.id DESC LIMIT ?',
-      [serverId, limit * 5],
+      "GROUP BY i.category_id, COALESCE(NULLIF(i.series_key,''), i.ext_id) "
+      'ORDER BY MAX(i.rating) DESC, MAX(i.added_ts) DESC, i.id DESC LIMIT ?',
+      [serverId, limit * 2],
     );
 
     final out = <({MediaItem item, String categoryName})>[];

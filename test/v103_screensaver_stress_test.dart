@@ -240,7 +240,7 @@ void main() {
   testWidgets(
       'STRESS: TamgaScreensaverPage handles 30 rapid flips, OK opens exact item, Back exits cleanly',
       (tester) async {
-    TamgaScreenKeepAlive.instance.resetForTest();
+    final keepAlive = TamgaScreenKeepAlive(onTogglePlatform: (_) async {});
     final entries = <ScreensaverEntry>[
       for (var i = 0; i < 6; i++)
         (
@@ -265,22 +265,32 @@ void main() {
       home: TamgaScreensaverPage(
         entries: entries,
         fetchMetadata: false,
+        keepAlive: keepAlive,
         onOpenItem: (item) => opened = item,
         onDismiss: () => dismissed++,
       ),
     ));
     await tester.pump();
 
-    expect(find.text('TR Sinema 0'), findsOneWidget);
-    expect(TamgaScreenKeepAlive.instance.isKeepScreenOn, isTrue);
-    expect(TamgaScreenKeepAlive.instance.isPlaybackActive, isFalse);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('screensaver-title'))).data,
+      'TR Sinema 0',
+    );
+    expect(keepAlive.isKeepScreenOn, isTrue);
+    expect(keepAlive.isPlaybackActive, isFalse);
 
-    // 30 rapid right flips (30 % 6 == 0 -> back to 0), then 1 more -> index 1 ('TR Dizi 1').
+    // 31 rapid right flips (31 % 6 == 1 -> index 1: 'TR Dizi 1').
     for (var i = 0; i < 31; i++) {
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
       await tester.pump(const Duration(milliseconds: 50));
     }
-    expect(find.text('TR Dizi 1'), findsOneWidget);
+    // Let AnimatedSwitcher (650ms) finish transitioning cleanly.
+    await tester.pump(const Duration(milliseconds: 700));
+    expect(
+      tester.widget<Text>(find.byKey(const Key('screensaver-title'))).data,
+      'TR Dizi 1',
+    );
+    expect(tester.takeException(), isNull);
 
     // OK opens exact focused item.
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
@@ -293,6 +303,7 @@ void main() {
       home: TamgaScreensaverPage(
         entries: const [],
         fetchMetadata: false,
+        keepAlive: keepAlive,
         onDismiss: () => dismissed++,
       ),
     ));
@@ -304,7 +315,7 @@ void main() {
 
     // Unmount releases keepAlive cleanly.
     await tester.pumpWidget(const SizedBox());
-    expect(TamgaScreenKeepAlive.instance.isKeepScreenOn, isFalse);
+    expect(keepAlive.isKeepScreenOn, isFalse);
   });
 
   test('SettingsStore screensaverMinutes defaults to 10m and validates allowed options', () {
