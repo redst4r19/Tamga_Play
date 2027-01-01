@@ -339,12 +339,17 @@ void main() {
   test('M3U series watched on episode 2+ remains in ListKind.history and removes cleanly', () {
     final db = AppDb.openAt(':memory:');
     try {
-      final repo = ContentRepository(db);
-      final serverId = repo.saveServer(
-        name: 'Test',
-        type: SourceType.m3u,
-        url: 'http://example.com/list.m3u',
-      );
+      final repo = ContentRepo(db);
+      final serverId = repo
+          .saveServer(
+            const Server(
+              id: 0,
+              name: 'Test',
+              type: SourceType.m3uUrl,
+              url: 'http://example.com/list.m3u',
+            ),
+          )
+          .id;
       final w = CatalogWriter(db, serverId);
       final catId = w.category(Section.series, 'TR Dizi', 'TR Dizi', index: 0);
       w.item(Section.series, catId, 'ep1', 'Dizi A S01E01', url: 'http://example.com/1.mp4');

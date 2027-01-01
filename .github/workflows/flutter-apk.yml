@@ -10,6 +10,7 @@ on:
       - tamga-play-v1.01
       - tamga-player-v1.02
       - tamga-player-v1.03
+      - tamga-player-v1.04
 
 permissions:
   contents: write
