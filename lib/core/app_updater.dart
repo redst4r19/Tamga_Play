@@ -6,8 +6,8 @@ import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
-const String kTamgaVersionName = '1.03';
-const int kTamgaVersionCode = 24;
+const String kTamgaVersionName = '1.04';
+const int kTamgaVersionCode = 25;
 const String kGitHubOwner = 'redst4r19';
 const String kGitHubRepo = 'Tamga_Play';
 

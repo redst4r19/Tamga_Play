@@ -134,6 +134,8 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
   final _controlsOverlayKey = GlobalKey();
   bool _androidTv = false;
   Size? _media3Viewport;
+  int _surfaceClearToken = 0;
+  int _pendingSurfaceClears = 0;
   int _lastSave = 0;
   double _preMute = 100;
   DateTime? _lastBackActionAt;
@@ -335,6 +337,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
     _media3 = controller;
     await controller.initialize();
     if (!mounted || !identical(_media3, controller)) return;
+    _scheduleSurfaceClear();
     controller.addListener(_onMedia3Changed);
     if (Platform.isAndroid) await _attachMedia3Subtitles(controller);
     if (!mounted || !identical(_media3, controller)) return;
@@ -984,6 +987,27 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
     );
   }
 
+  void _scheduleSurfaceClear([int frames = 4]) {
+    if (!mounted || frames <= 0) return;
+    final wasIdle = _pendingSurfaceClears == 0;
+    if (frames > _pendingSurfaceClears) {
+      _pendingSurfaceClears = frames;
+    }
+    if (wasIdle) _pumpSurfaceClearFrame();
+  }
+
+  void _pumpSurfaceClearFrame() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _pendingSurfaceClears <= 0) {
+        _pendingSurfaceClears = 0;
+        return;
+      }
+      _pendingSurfaceClears--;
+      setState(() => _surfaceClearToken++);
+      if (_pendingSurfaceClears > 0) _pumpSurfaceClearFrame();
+    });
+  }
+
   void _dismissControls() {
     _hide.cancel();
     _backKeyLatch.release();
@@ -995,6 +1019,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
     _controlPointers.clear();
     if (!mounted) return;
     setState(() => controls = false);
+    _scheduleSurfaceClear();
     _focus.requestFocus();
   }
 
@@ -1225,7 +1250,6 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            const Positioned.fill(child: ColoredBox(color: Colors.black)),
             Center(
               child: LayoutBuilder(
                 builder: (context, constraints) {
@@ -1357,8 +1381,13 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
               fit: StackFit.expand,
               clipBehavior: Clip.hardEdge,
               children: [
-                const Positioned.fill(child: ColoredBox(color: Colors.black)),
-                Positioned.fill(child: RepaintBoundary(child: _video())),
+                Positioned.fill(
+                  child: CustomPaint(
+                    key: const Key('player-black-backdrop'),
+                    painter: _BlackBackdropPainter(_surfaceClearToken),
+                  ),
+                ),
+                Positioned.fill(child: _video()),
                 if (entry.live) _liveThemeTopLogo(),
                 if (buffering) const Center(child: CircularProgressIndicator()),
                 if (errorMessage != null)
@@ -2364,6 +2393,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
             ], (mode) {
               ref.read(settingsProvider).aspectMode = mode;
               setState(() => aspect = mode);
+              _scheduleSurfaceClear();
             }),
             if (!entry.live && widget.queue.length > 1)
               IconButton(
@@ -2662,6 +2692,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _hide.cancel();
+    _pendingSurfaceClears = 0;
     _quickBannerTimer?.cancel();
     _stopSeekableDurationPolling();
     _clearPendingSeek();
@@ -2748,4 +2779,22 @@ class _FocusablePlayerMenuState<T> extends State<_FocusablePlayerMenu<T>> {
       ),
     );
   }
+}
+
+class _BlackBackdropPainter extends CustomPainter {
+  const _BlackBackdropPainter(this.token);
+
+  final int token;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawRect(
+      Offset.zero & size,
+      Paint()..color = const Color(0xFF000000),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_BlackBackdropPainter oldDelegate) =>
+      oldDelegate.token != token;
 }

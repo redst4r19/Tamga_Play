@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:iptv_player/core/app_updater.dart';
 import 'package:iptv_player/core/db/app_database.dart';
 import 'package:iptv_player/core/feature_registry.dart';
 import 'package:iptv_player/core/models.dart';
@@ -2266,7 +2267,60 @@ not a cue
         isFalse);
   });
 
+  test('app version constants match V1.04 release', () {
+    expect(kTamgaVersionName, '1.04');
+    expect(kTamgaVersionCode, 25);
+  });
+
+  testWidgets('PlayerPage mounts black backdrop and clears overlay cleanly on hide',
+      (tester) async {
+    final db = AppDb.openAt(':memory:');
+    addTearDown(db.dispose);
+    final previousPlatform = video_platform.VideoPlayerPlatform.instance;
+    final platform = _SeekTestVideoPlayerPlatform()
+      ..duration = const Duration(seconds: 120);
+    video_platform.VideoPlayerPlatform.instance = platform;
+    addTearDown(
+      () => video_platform.VideoPlayerPlatform.instance = previousPlatform,
+    );
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const channel = MethodChannel('com.tamga.play/media3_playback');
+    messenger.setMockMethodCallHandler(channel, (call) async => 120000);
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        repoProvider.overrideWithValue(ContentRepo(db)),
+        settingsProvider.overrideWithValue(SettingsStore(db)),
+      ],
+      child: const MaterialApp(
+        home: PlayerPage(
+          queue: ListQueue([
+            PlayEntry(title: 'Ultrawide Film', url: 'https://example.test/v.mp4'),
+          ]),
+          index: 0,
+          debugEngine: PlaybackEngine.media3,
+          debugTvProbe: _alwaysTvProbe,
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('player-black-backdrop')), findsOneWidget);
+    expect(find.byIcon(Icons.info_outline), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('player-black-backdrop')), findsOneWidget);
+    expect(find.byIcon(Icons.info_outline), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
 }
+
+Future<bool> _alwaysTvProbe() async => true;
 
 class _SeekTestVideoPlayerPlatform extends video_platform.VideoPlayerPlatform {
   final seekTargets = <Duration>[];

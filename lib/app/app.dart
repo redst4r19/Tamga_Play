@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/app_updater.dart';
 import '../core/models.dart';
 import '../core/providers.dart';
 import '../core/screen_keep_alive.dart';
@@ -318,7 +319,7 @@ class _TamgaSplashState extends State<TamgaSplash> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'V1.03',
+                  'V$kTamgaVersionName',
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w700,
