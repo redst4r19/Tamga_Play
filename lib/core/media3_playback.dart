@@ -26,6 +26,19 @@ class Media3PlaybackBridge {
     );
     return value == null ? null : Media3VideoDiagnostics.fromMap(value);
   }
+
+  Future<void> setDisplayAspectMode(int playerId, String mode) async {
+    try {
+      await _methods.invokeMethod<Object?>(
+        'setDisplayAspectMode',
+        {'playerId': playerId, 'mode': mode},
+      );
+    } on MissingPluginException {
+      // Non-Android / widget test environment.
+    } on PlatformException {
+      // Player already disposed.
+    }
+  }
 }
 
 void applyMedia3SeekableDuration(

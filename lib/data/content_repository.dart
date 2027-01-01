@@ -319,7 +319,8 @@ class ContentRepo {
     final pid = activeProfileId;
     final anchor = db.select(
       'SELECT w.season_no AS s, w.episode_no AS e FROM items w '
-      'JOIN watched_episodes we ON we.profile_id=? AND we.server_id=w.server_id AND we.series_key=w.series_key '
+      'JOIN watched_episodes we ON we.profile_id=? AND we.server_id=w.server_id '
+      'AND we.series_key IN (w.series_key, CAST(w.category_id AS TEXT) || \':\' || w.series_key) '
       'AND we.episode_id=w.ext_id '
       "WHERE w.server_id=? AND w.category_id=? AND w.series_key=? AND w.section='series' "
       'AND w.season_no IS NOT NULL AND w.episode_no IS NOT NULL '
@@ -333,7 +334,8 @@ class ContentRepo {
       'AND n.season_no IS NOT NULL AND n.episode_no IS NOT NULL '
       'AND (n.season_no>? OR (n.season_no=? AND n.episode_no>?)) '
       'AND NOT EXISTS (SELECT 1 FROM watched_episodes nw WHERE nw.profile_id=? AND nw.server_id=n.server_id '
-      'AND nw.series_key=n.series_key AND nw.episode_id=n.ext_id) '
+      'AND nw.series_key IN (n.series_key, CAST(n.category_id AS TEXT) || \':\' || n.series_key) '
+      'AND nw.episode_id=n.ext_id) '
       'ORDER BY n.season_no, n.episode_no, n.id LIMIT 1',
       [item.serverId, item.categoryId, key, anchor.first['s'], anchor.first['s'], anchor.first['e'], pid],
     );
@@ -393,30 +395,47 @@ class ContentRepo {
           cap: 60,
         );
       case ListKind.continueWatching:
+        final matchProgressKey =
+            "(p.key = (CAST(i.server_id AS TEXT) || '|' || i.section || '|' || i.ext_id) "
+            "OR (i.section='series' AND substr(p.key,1,length(CAST(i.server_id AS TEXT) || '|' || i.section || '|' || i.ext_id || '|')) = (CAST(i.server_id AS TEXT) || '|' || i.section || '|' || i.ext_id || '|')) "
+            "OR (i.section='series' AND i.series_key IS NOT NULL AND EXISTS ("
+            'SELECT 1 FROM items j WHERE j.server_id=i.server_id AND j.category_id=i.category_id '
+            "AND j.series_key=i.series_key AND p.key=(CAST(j.server_id AS TEXT) || '|' || j.section || '|' || j.ext_id))))";
+        final matchProgress =
+            'EXISTS (SELECT 1 FROM progress p WHERE p.profile_id=? AND $matchProgressKey '
+            'AND p.position_ms>0 AND p.duration_ms>0 '
+            'AND p.position_ms < p.duration_ms*0.95)';
+        final matchHistoryCond =
+            'h.profile_id=$pid AND h.server_id=i.server_id AND h.section=i.section '
+            'AND (h.ext_id=i.ext_id '
+            "OR (i.section='series' AND i.series_key IS NOT NULL AND EXISTS ("
+            'SELECT 1 FROM items j WHERE j.server_id=i.server_id AND j.category_id=i.category_id '
+            'AND j.series_key=i.series_key AND j.ext_id=h.ext_id)))';
+        final matchWatchedNext =
+            "(i.section='series' AND i.series_key IS NOT NULL AND EXISTS ("
+            'SELECT 1 FROM items w JOIN watched_episodes we ON we.profile_id=? AND we.server_id=w.server_id '
+            'AND we.series_key IN (w.series_key, CAST(w.category_id AS TEXT) || \':\' || w.series_key) '
+            'AND we.episode_id=w.ext_id '
+            'JOIN items n ON n.server_id=w.server_id AND n.category_id=w.category_id '
+            "AND n.series_key=w.series_key AND n.section='series' "
+            'AND w.season_no IS NOT NULL AND w.episode_no IS NOT NULL AND n.season_no IS NOT NULL AND n.episode_no IS NOT NULL '
+            'AND (n.season_no>w.season_no OR (n.season_no=w.season_no AND n.episode_no>w.episode_no)) '
+            'WHERE w.server_id=i.server_id AND w.category_id=i.category_id AND w.series_key=i.series_key '
+            "AND w.section='series' AND NOT EXISTS ("
+            'SELECT 1 FROM watched_episodes nw WHERE nw.profile_id=? AND nw.server_id=n.server_id '
+            'AND nw.series_key IN (n.series_key, CAST(n.category_id AS TEXT) || \':\' || n.series_key) '
+            'AND nw.episode_id=n.ext_id)))';
         return (
           from: 'FROM items i JOIN v_categories c ON c.id=i.category_id AND $vis '
-              'WHERE i.server_id=? AND i.section=? AND (EXISTS ('
-              'SELECT 1 FROM progress p WHERE p.profile_id=? AND ('
-              "(p.key = (CAST(i.server_id AS TEXT) || '|' || i.section || '|' || i.ext_id) "
-              "OR (i.section='series' AND substr(p.key,1,length(CAST(i.server_id AS TEXT) || '|' || i.section || '|' || i.ext_id || '|')) = (CAST(i.server_id AS TEXT) || '|' || i.section || '|' || i.ext_id || '|')) "
-              "OR (i.section='series' AND i.series_key IS NOT NULL AND EXISTS ("
-              'SELECT 1 FROM items j WHERE j.server_id=i.server_id AND j.category_id=i.category_id '
-              'AND j.series_key=i.series_key AND p.key=(CAST(j.server_id AS TEXT) || \'|\' || j.section || \'|\' || j.ext_id))))) '
-              'AND p.position_ms>30000 AND p.duration_ms>0 '
-              'AND p.position_ms < p.duration_ms*0.95) '
-              // A finished episode keeps the series listed while a later episode is unwatched.
-              "OR (i.section='series' AND i.series_key IS NOT NULL AND EXISTS ("
-              'SELECT 1 FROM items w JOIN watched_episodes we ON we.profile_id=? AND we.server_id=w.server_id '
-              'AND we.series_key=w.series_key AND we.episode_id=w.ext_id '
-              'JOIN items n ON n.server_id=w.server_id AND n.category_id=w.category_id '
-              'AND n.series_key=w.series_key AND n.section=\'series\' '
-              'AND w.season_no IS NOT NULL AND w.episode_no IS NOT NULL AND n.season_no IS NOT NULL AND n.episode_no IS NOT NULL '
-              'AND (n.season_no>w.season_no OR (n.season_no=w.season_no AND n.episode_no>w.episode_no)) '
-              'WHERE w.server_id=i.server_id AND w.category_id=i.category_id AND w.series_key=i.series_key '
-              'AND w.section=\'series\' AND NOT EXISTS ('
-              'SELECT 1 FROM watched_episodes nw WHERE nw.profile_id=? AND nw.server_id=n.server_id '
-              'AND nw.series_key=n.series_key AND nw.episode_id=n.ext_id))))',
-          order: 'i.id DESC',
+              'WHERE i.server_id=? AND i.section=? AND ('
+              '$matchProgress '
+              'OR EXISTS (SELECT 1 FROM history h WHERE $matchHistoryCond) '
+              'OR $matchWatchedNext)',
+          order:
+              'MAX(COALESCE((SELECT MAX(h.watched_ts) FROM history h WHERE $matchHistoryCond), 0), '
+              'COALESCE((SELECT MAX(p.updated) FROM progress p WHERE p.profile_id=$pid AND $matchProgressKey '
+              'AND p.position_ms>0 AND p.duration_ms>0 AND p.position_ms < p.duration_ms*0.95), 0)) DESC, '
+              'i.id DESC',
           args: [...base, pid, pid, pid],
           cap: 200,
         );
@@ -511,22 +530,57 @@ class ContentRepo {
     db.execute('UPDATE items SET play_count=play_count+1 WHERE id=?', [i.id]); // Trendler için
   }
 
-  /// Favoriler/Son izlenenler listesinden seçilenleri sil.
+  /// Favoriler/Son izlenenler/İzlemeye devam et listesinden seçilenleri sil.
   void removeFromList(ListKind kind, Iterable<MediaItem> items) {
     final pid = activeProfileId;
-    final t = kind == ListKind.favorites ? 'favorites' : 'history';
+    if (kind == ListKind.favorites) {
+      final st = db.prepare(
+          'DELETE FROM favorites WHERE profile_id=? AND server_id=? AND section=? AND ext_id=?');
+      db.execute('BEGIN');
+      for (final i in items) {
+        st.execute([pid, i.serverId, i.section.name, i.extId]);
+      }
+      db.execute('COMMIT');
+      st.dispose();
+      return;
+    }
+    final isContinue = kind == ListKind.continueWatching;
     final st = db.prepare(
-        'DELETE FROM $t WHERE profile_id=? AND server_id=? AND section=? AND ext_id=?');
+        'DELETE FROM history WHERE profile_id=? AND server_id=? AND section=? AND ext_id=?');
     db.execute('BEGIN');
     for (final i in items) {
       st.execute([pid, i.serverId, i.section.name, i.extId]);
-      if (kind == ListKind.history && i.section == Section.series) {
-        final sKey = seriesKey(i.id);
-        if (sKey != null) {
+      final sKey = i.section == Section.series ? seriesKey(i.id) : null;
+      if (i.section == Section.series && sKey != null) {
+        db.execute(
+          'DELETE FROM history WHERE profile_id=? AND server_id=? AND section=? '
+          'AND ext_id IN (SELECT ext_id FROM items WHERE server_id=? AND category_id=? AND series_key=?)',
+          [pid, i.serverId, i.section.name, i.serverId, i.categoryId, sKey],
+        );
+      }
+      if (isContinue) {
+        final directKey = progressKeyFor(i);
+        db.execute(
+          'DELETE FROM progress WHERE profile_id=? AND (key=? OR key LIKE ?)',
+          [pid, directKey, '$directKey|%'],
+        );
+        if (i.section == Section.series) {
+          if (sKey != null) {
+            db.execute(
+              'DELETE FROM progress WHERE profile_id=? AND key IN ('
+              "SELECT CAST(server_id AS TEXT) || '|' || section || '|' || ext_id "
+              'FROM items WHERE server_id=? AND category_id=? AND series_key=?)',
+              [pid, i.serverId, i.categoryId, sKey],
+            );
+            db.execute(
+              'DELETE FROM watched_episodes WHERE profile_id=? AND server_id=? '
+              'AND series_key IN (?, ?)',
+              [pid, i.serverId, sKey, '${i.categoryId}:$sKey'],
+            );
+          }
           db.execute(
-            'DELETE FROM history WHERE profile_id=? AND server_id=? AND section=? '
-            'AND ext_id IN (SELECT ext_id FROM items WHERE server_id=? AND category_id=? AND series_key=?)',
-            [pid, i.serverId, i.section.name, i.serverId, i.categoryId, sKey],
+            'DELETE FROM watched_episodes WHERE profile_id=? AND server_id=? AND series_key=?',
+            [pid, i.serverId, i.extId],
           );
         }
       }
@@ -536,9 +590,34 @@ class ContentRepo {
   }
 
   /// "Tümünü temizle".
-  void clearList(ListSpec s) => db.execute(
-      'DELETE FROM ${s.kind == ListKind.favorites ? 'favorites' : 'history'} WHERE profile_id=? AND server_id=? AND section=?',
-      [activeProfileId, s.serverId, s.section.name]);
+  void clearList(ListSpec s) {
+    final pid = activeProfileId;
+    if (s.kind == ListKind.favorites) {
+      db.execute(
+          'DELETE FROM favorites WHERE profile_id=? AND server_id=? AND section=?',
+          [pid, s.serverId, s.section.name]);
+      return;
+    }
+    if (s.kind == ListKind.continueWatching) {
+      db.execute('BEGIN');
+      db.execute(
+          'DELETE FROM history WHERE profile_id=? AND server_id=? AND section=?',
+          [pid, s.serverId, s.section.name]);
+      db.execute(
+          'DELETE FROM progress WHERE profile_id=? AND key LIKE ?',
+          [pid, '${s.serverId}|${s.section.name}|%']);
+      if (s.section == Section.series) {
+        db.execute(
+            'DELETE FROM watched_episodes WHERE profile_id=? AND server_id=?',
+            [pid, s.serverId]);
+      }
+      db.execute('COMMIT');
+      return;
+    }
+    db.execute(
+        'DELETE FROM history WHERE profile_id=? AND server_id=? AND section=?',
+        [pid, s.serverId, s.section.name]);
+  }
 
   // ───────────────────────── Kaldığın yerden devam ─────────────────────────
 
@@ -555,6 +634,48 @@ class ContentRepo {
         [activeProfileId, key]);
     if (r.isEmpty) return null;
     return (pos: r.first['position_ms'] as int, dur: r.first['duration_ms'] as int);
+  }
+
+  /// İçerik (film veya dizi) için geçerli en güncel aktif ilerlemeyi döndürür.
+  /// Dizilerde hem Xtream bölüm anahtarlarını (`server|series|seriesExtId|epId`)
+  /// hem de M3U kardeş bölümlerini tarar.
+  ({int pos, int dur})? itemProgress(MediaItem item) {
+    final direct = progress(progressKeyFor(item));
+    if (direct != null &&
+        direct.pos > 0 &&
+        direct.dur > 0 &&
+        direct.pos < direct.dur * 0.95) {
+      return direct;
+    }
+    if (item.section != Section.series) return null;
+    final pid = activeProfileId;
+    final xtreamRows = db.select(
+      'SELECT position_ms, duration_ms FROM progress '
+      'WHERE profile_id=? AND key LIKE ? AND position_ms>0 AND duration_ms>0 '
+      'AND position_ms<duration_ms*0.95 ORDER BY updated DESC LIMIT 1',
+      [pid, '${item.serverId}|series|${item.extId}|%'],
+    );
+    if (xtreamRows.isNotEmpty) {
+      return (
+        pos: xtreamRows.first['position_ms'] as int,
+        dur: xtreamRows.first['duration_ms'] as int,
+      );
+    }
+    final sKey = seriesKey(item.id);
+    if (sKey == null) return null;
+    final m3uRows = db.select(
+      'SELECT p.position_ms, p.duration_ms FROM progress p '
+      'JOIN items j ON j.server_id=? AND j.category_id=? AND j.series_key=? '
+      "AND p.key=(CAST(j.server_id AS TEXT) || '|' || j.section || '|' || j.ext_id) "
+      'WHERE p.profile_id=? AND p.position_ms>0 AND p.duration_ms>0 '
+      'AND p.position_ms<p.duration_ms*0.95 ORDER BY p.updated DESC LIMIT 1',
+      [item.serverId, item.categoryId, sKey, pid],
+    );
+    if (m3uRows.isEmpty) return null;
+    return (
+      pos: m3uRows.first['position_ms'] as int,
+      dur: m3uRows.first['duration_ms'] as int,
+    );
   }
 
   // ───────────────────────── Tamga Discover koleksiyonları (indeksli, hızlı) ─────────────────────────
@@ -613,7 +734,7 @@ class ContentRepo {
     // 1. Progress tablosu küçük kullanıcı tablosudur: doğrudan indeksli arama yapar.
     final progRows = db.select(
       'SELECT key FROM progress WHERE profile_id=? AND key LIKE ? '
-      'AND position_ms>30000 AND duration_ms>0 AND position_ms<duration_ms*0.95 '
+      'AND position_ms>0 AND duration_ms>0 AND position_ms<duration_ms*0.95 '
       'ORDER BY updated DESC LIMIT ?',
       [pid, '$serverId|%', limit * 3],
     );
@@ -635,6 +756,20 @@ class ContentRepo {
     // 2. İzlenmiş bölümü olup sıradaki bölümü bekleyen diziler.
     for (final entry in discoverUnfinishedSeries(serverId, limit: limit)) {
       if (seenIds.add(entry.item.id)) out.add(entry.item);
+      if (out.length >= limit) return out;
+    }
+
+    // 3. Yakın zamanda açılan film ve diziler (history ile birleşik tek akış).
+    final histRows = db.select(
+      'SELECT i.* FROM history h '
+      'JOIN items i ON i.server_id=h.server_id AND i.section=h.section AND i.ext_id=h.ext_id '
+      'JOIN v_categories c ON c.id=i.category_id AND $vis '
+      "WHERE h.profile_id=? AND h.server_id=? AND h.section IN ('movie','series') "
+      'ORDER BY h.watched_ts DESC LIMIT ?',
+      [pid, serverId, limit * 3],
+    );
+    for (final hr in histRows) {
+      addIfVisible(hr);
       if (out.length >= limit) break;
     }
     return out;
@@ -657,16 +792,23 @@ class ContentRepo {
       [pid, serverId, limit * 2],
     );
     for (final wk in watchedKeys) {
-      final key = wk['series_key'] as String;
+      final rawKey = wk['series_key'] as String;
+      final normalizedKey = rawKey.contains(':')
+          ? rawKey.substring(rawKey.indexOf(':') + 1)
+          : rawKey;
       final rows = db.select(
         'SELECT i.* FROM items i JOIN v_categories c ON c.id=i.category_id AND $vis '
-        "WHERE i.server_id=? AND i.section='series' AND i.series_key=? ORDER BY i.id LIMIT 1",
-        [serverId, key],
+        "WHERE i.server_id=? AND i.section='series' AND (i.series_key=? OR i.ext_id=?) "
+        'ORDER BY i.id LIMIT 1',
+        [serverId, normalizedKey, rawKey],
       );
       if (rows.isEmpty) continue;
       final item = MediaItem.fromRow(rows.first);
+      final sKey = rows.first['series_key'] as String?;
       final next = nextEpisode(item);
-      if (next != null && seenSeries.add('${item.categoryId}|$key') && seenIds.add(item.id)) {
+      if (next != null &&
+          (sKey == null || seenSeries.add('${item.categoryId}|$sKey')) &&
+          seenIds.add(item.id)) {
         out.add((item: item, next: next));
         if (out.length >= limit) return out;
       }
@@ -675,7 +817,7 @@ class ContentRepo {
     // Yarıda kalmış dizi ilerlemelerini ekle.
     final progRows = db.select(
       'SELECT key FROM progress WHERE profile_id=? AND key LIKE ? '
-      'AND position_ms>30000 AND duration_ms>0 AND position_ms<duration_ms*0.95 '
+      'AND position_ms>0 AND duration_ms>0 AND position_ms<duration_ms*0.95 '
       'ORDER BY updated DESC LIMIT ?',
       [pid, '$serverId|series|%', limit * 2],
     );

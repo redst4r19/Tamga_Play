@@ -4,6 +4,7 @@
 
 package io.flutter.plugins.videoplayer;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.mockito.Mockito.*;
 
@@ -13,6 +14,7 @@ import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
+import androidx.media3.common.VideoSize;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.test.core.app.ApplicationProvider;
 import io.flutter.plugins.videoplayer.platformview.PlatformVideoView;
@@ -121,5 +123,31 @@ public class PlatformVideoViewTest {
 
     verify(exoPlayer).setVideoSurface(mockSurface);
     verify(exoPlayer, never()).seekTo(anyLong());
+  }
+
+  @Test
+  @Config(sdk = 34)
+  public void letterboxContainerFillsViewportAndCentersUltrawideSurface() throws Exception {
+    final Context context = ApplicationProvider.getApplicationContext();
+    final ExoPlayer exoPlayer = mock(ExoPlayer.class);
+    when(exoPlayer.getVideoSize()).thenReturn(new VideoSize(1920, 800));
+
+    final PlatformVideoView view = new PlatformVideoView(context, exoPlayer);
+    final Field field = PlatformVideoView.class.getDeclaredField("surfaceView");
+    field.setAccessible(true);
+    final SurfaceView surfaceView = (SurfaceView) field.get(view);
+
+    final View root = view.getView();
+    final int widthSpec = View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY);
+    final int heightSpec = View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY);
+    root.measure(widthSpec, heightSpec);
+    root.layout(0, 0, 1920, 1080);
+
+    assertEquals(1920, root.getMeasuredWidth());
+    assertEquals(1080, root.getMeasuredHeight());
+    assertEquals(1920, surfaceView.getMeasuredWidth());
+    assertEquals(800, surfaceView.getMeasuredHeight());
+    assertEquals(140, surfaceView.getTop());
+    assertEquals(940, surfaceView.getBottom());
   }
 }

@@ -110,7 +110,9 @@ class _State extends ConsumerState<BrowsePage> {
   Section get section => widget.section;
   bool get _isList => section == Section.live || section == Section.local;
   bool get _canPick =>
-      src.spec.kind == ListKind.favorites || src.spec.kind == ListKind.history;
+      src.spec.kind == ListKind.favorites ||
+      src.spec.kind == ListKind.history ||
+      src.spec.kind == ListKind.continueWatching;
   bool _selectionMode = false;
 
   String get _focusScope {
@@ -159,9 +161,10 @@ class _State extends ConsumerState<BrowsePage> {
     final sv = server.id;
     final out = <RailEntry>[
       RailEntry('Favoriler', Icons.star_outline, ListSpec(sv, section, ListKind.favorites)),
-      RailEntry('Son izlenenler', Icons.history, ListSpec(sv, section, ListKind.history)),
       if (section == Section.movie || section == Section.series)
-        RailEntry('İzlemeye devam et', Icons.play_circle_outline, ListSpec(sv, section, ListKind.continueWatching)),
+        RailEntry('İzlemeye devam et', Icons.play_circle_outline, ListSpec(sv, section, ListKind.continueWatching))
+      else
+        RailEntry('Son izlenenler', Icons.history, ListSpec(sv, section, ListKind.history)),
       if (section == Section.movie || section == Section.series) ...[
         RailEntry('Yerel Tamga Trendleri', Icons.local_fire_department_outlined, ListSpec(sv, section, ListKind.trends)),
         RailEntry('Son eklenenler', Icons.new_releases_outlined, ListSpec(sv, section, ListKind.recent)),
@@ -342,6 +345,7 @@ class _State extends ConsumerState<BrowsePage> {
         return;
       }
       await created.play();
+      repo.addHistory(item);
       if (mounted && generation == _previewGeneration) {
         TamgaScreenKeepAlive.instance.acquire('live_preview', isPlayback: true);
         setState(() => _previewLoading = false);
@@ -1521,7 +1525,7 @@ class _State extends ConsumerState<BrowsePage> {
   }
 
   double? _posterProgressFraction(MediaItem it) {
-    final pr = repo.progress(progressKeyFor(it));
+    final pr = repo.itemProgress(it);
     if (pr == null || pr.dur <= 0 || pr.pos <= 0) return null;
     return (pr.pos / pr.dur).clamp(0.0, 1.0).toDouble();
   }

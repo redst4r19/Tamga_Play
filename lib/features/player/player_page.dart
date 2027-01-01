@@ -133,10 +133,20 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
   final _topBackFocus = FocusNode(debugLabel: 'player-top-back');
   final _controlsOverlayKey = GlobalKey();
   bool _androidTv = false;
+  bool _media3OverlayReady = false;
   Size? _media3Viewport;
   int _surfaceClearToken = 0;
   int _pendingSurfaceClears = 0;
+  int _overlayClearToken = 0;
+  int _pendingOverlayClears = 0;
   int _lastSave = 0;
+
+  bool get _canShowControlsOverlay =>
+      _engineChosen &&
+      (!(_usingMedia3 && _androidTv) ||
+          _media3OverlayReady ||
+          errorMessage != null);
+  bool get _overlayVisible => controls && _canShowControlsOverlay;
   double _preMute = 100;
   DateTime? _lastBackActionAt;
 
@@ -214,6 +224,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
         );
     if (!mounted) return;
     setState(() => _engineChosen = true);
+    if (entry.item != null) repo.addHistory(entry.item!, epTitle: entry.epTitle);
     _infoTimer = Timer.periodic(const Duration(seconds: 2), (_) => _refreshInfo());
     if (_usingMedia3) {
       try {
@@ -304,6 +315,11 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
   }
 
   Future<void> _openMedia3(PlayEntry e, Duration? start) async {
+    if (_media3OverlayReady && mounted) {
+      setState(() => _media3OverlayReady = false);
+    } else {
+      _media3OverlayReady = false;
+    }
     await _disposeMedia3();
     // Android TV (özellikle TCL donanım çözücüsü) TextureView/SurfaceProducer üzerinde
     // 1080p alt yeşil şerit üretebildiğinden TV'de doğrudan SurfaceView (platformView) kullanılır.
@@ -337,7 +353,22 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
     _media3 = controller;
     await controller.initialize();
     if (!mounted || !identical(_media3, controller)) return;
+    unawaited(
+      _media3PlaybackBridge.setDisplayAspectMode(
+        controller.playerId,
+        aspect.name,
+      ),
+    );
+    setState(() {});
     _scheduleSurfaceClear();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !identical(_media3, controller)) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !identical(_media3, controller)) return;
+        setState(() => _media3OverlayReady = true);
+        if (controls) _firstControlFocus.requestFocus();
+      });
+    });
     controller.addListener(_onMedia3Changed);
     if (Platform.isAndroid) await _attachMedia3Subtitles(controller);
     if (!mounted || !identical(_media3, controller)) return;
@@ -442,6 +473,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
     _stopSeekableDurationPolling();
     final controller = _media3;
     _media3 = null;
+    _media3OverlayReady = false;
     _liveInfo = null;
     _userSeekGeneration++;
     _media3SeekableDuration = null;
@@ -1008,6 +1040,27 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
     });
   }
 
+  void _scheduleOverlayClear([int frames = 3]) {
+    if (!mounted || frames <= 0) return;
+    final wasIdle = _pendingOverlayClears == 0;
+    if (frames > _pendingOverlayClears) {
+      _pendingOverlayClears = frames;
+    }
+    if (wasIdle) _pumpOverlayClearFrame();
+  }
+
+  void _pumpOverlayClearFrame() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _pendingOverlayClears <= 0) {
+        _pendingOverlayClears = 0;
+        return;
+      }
+      _pendingOverlayClears--;
+      setState(() => _overlayClearToken++);
+      if (_pendingOverlayClears > 0) _pumpOverlayClearFrame();
+    });
+  }
+
   void _dismissControls() {
     _hide.cancel();
     _backKeyLatch.release();
@@ -1020,6 +1073,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
     if (!mounted) return;
     setState(() => controls = false);
     _scheduleSurfaceClear();
+    _scheduleOverlayClear();
     _focus.requestFocus();
   }
 
@@ -1065,7 +1119,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
         _poke();
         return KeyEventResult.handled;
       }
-      if (controls) {
+      if (_overlayVisible) {
         _dismissControls();
       } else {
         _popPlayer();
@@ -1233,6 +1287,29 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
     if (_usingMedia3 && media3Controller == null) return const SizedBox.expand();
     if (_usingMedia3) {
       final controller = media3Controller!;
+      if (_androidTv) {
+        if (!controller.value.isInitialized) return const SizedBox.expand();
+        return ClipRect(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  _media3Viewport = Size(constraints.maxWidth, constraints.maxHeight);
+                  return SizedBox.expand(child: media3.VideoPlayer(controller));
+                },
+              ),
+              if (_media3SubtitlesEnabled &&
+                  (_media3SubtitleCues.isNotEmpty ||
+                      _media3NativeSubtitleCues.isNotEmpty))
+                ValueListenableBuilder<media3.VideoPlayerValue>(
+                  valueListenable: controller,
+                  builder: (context, value, _) => _media3Caption(value.position),
+                ),
+            ],
+          ),
+        );
+      }
       final nativeRatio = controller.value.aspectRatio > 0
           ? controller.value.aspectRatio
           : 16 / 9;
@@ -1242,7 +1319,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
         _ => nativeRatio,
       };
       final fit = switch (aspect) {
-        AspectMode.fill || AspectMode.r16x9 || AspectMode.r4x3 => BoxFit.fill,
+        AspectMode.fill => BoxFit.fill,
         AspectMode.zoom => BoxFit.cover,
         _ => BoxFit.contain,
       };
@@ -1347,7 +1424,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
     return Scaffold(
       backgroundColor: Colors.black,
       body: PopScope<void>(
-        canPop: !controls && !_showInfoDrawer && !_scrub.isActive,
+        canPop: !_overlayVisible && !_showInfoDrawer && !_scrub.isActive,
         onPopInvokedWithResult: (didPop, _) {
           if (!didPop) {
             if (_showInfoDrawer) {
@@ -1356,7 +1433,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
             } else if (_scrub.isActive) {
               setState(_scrub.cancel);
               _poke();
-            } else if (controls) {
+            } else if (_overlayVisible) {
               _dismissControls();
             }
           }
@@ -1368,7 +1445,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: () {
-              if (controls) {
+              if (_overlayVisible) {
                 _dismissControls();
               } else {
                 _poke();
@@ -1480,21 +1557,21 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
                       ),
                     ),
                   ),
-                if (controls && _engineChosen)
+                if (_overlayVisible)
                   Positioned(
                     left: 0,
                     right: 0,
                     top: 0,
                     child: _topHeaderOverlay(),
                   ),
-                if (controls && _engineChosen && _showInfoDrawer)
+                if (_overlayVisible && _showInfoDrawer)
                   Positioned(
                     top: 68,
                     right: 12,
                     bottom: 196,
                     child: _infoDrawerOverlay(),
                   ),
-                if (controls && _engineChosen)
+                if (_overlayVisible)
                   Positioned(
                     left: 0,
                     right: 0,
@@ -1528,6 +1605,15 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
                             child: _overlay(),
                           ),
                         ),
+                      ),
+                    ),
+                  ),
+                if (!_overlayVisible && _pendingOverlayClears > 0)
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: CustomPaint(
+                        key: const Key('player-overlay-clear'),
+                        painter: _OverlayClearPainter(_overlayClearToken),
                       ),
                     ),
                   ),
@@ -2393,6 +2479,14 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
             ], (mode) {
               ref.read(settingsProvider).aspectMode = mode;
               setState(() => aspect = mode);
+              if (_usingMedia3 && _media3 != null) {
+                unawaited(
+                  _media3PlaybackBridge.setDisplayAspectMode(
+                    _media3!.playerId,
+                    mode.name,
+                  ),
+                );
+              }
               _scheduleSurfaceClear();
             }),
             if (!entry.live && widget.queue.length > 1)
@@ -2693,6 +2787,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _hide.cancel();
     _pendingSurfaceClears = 0;
+    _pendingOverlayClears = 0;
     _quickBannerTimer?.cancel();
     _stopSeekableDurationPolling();
     _clearPendingSeek();
@@ -2796,5 +2891,23 @@ class _BlackBackdropPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_BlackBackdropPainter oldDelegate) =>
+      oldDelegate.token != token;
+}
+
+class _OverlayClearPainter extends CustomPainter {
+  const _OverlayClearPainter(this.token);
+
+  final int token;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawRect(
+      const Rect.fromLTWH(0, 0, 1, 1),
+      Paint()..color = const Color(0x01000000),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_OverlayClearPainter oldDelegate) =>
       oldDelegate.token != token;
 }

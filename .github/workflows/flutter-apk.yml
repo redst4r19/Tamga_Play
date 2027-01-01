@@ -11,6 +11,8 @@ on:
       - tamga-player-v1.02
       - tamga-player-v1.03
       - tamga-player-v1.04
+      - tamga-player-v1.05
+      - tamga-play-v1.05
 
 permissions:
   contents: write
@@ -136,7 +138,9 @@ jobs:
       - name: Build release APK
         shell: bash
         run: |
-          if [ "$GITHUB_REF_NAME" = "tamga-player-v1.04" ]; then
+          if [ "$GITHUB_REF_NAME" = "tamga-player-v1.05" ] || [ "$GITHUB_REF_NAME" = "tamga-play-v1.05" ]; then
+            flutter build apk --release --build-name=1.05 --build-number=26
+          elif [ "$GITHUB_REF_NAME" = "tamga-player-v1.04" ]; then
             flutter build apk --release --build-name=1.04 --build-number=25
           elif [ "$GITHUB_REF_NAME" = "tamga-player-v1.03" ]; then
             flutter build apk --release --build-name=1.03 --build-number=24
@@ -151,7 +155,9 @@ jobs:
       - name: Build Google Play Android App Bundle
         shell: bash
         run: |
-          if [ "$GITHUB_REF_NAME" = "tamga-player-v1.04" ]; then
+          if [ "$GITHUB_REF_NAME" = "tamga-player-v1.05" ] || [ "$GITHUB_REF_NAME" = "tamga-play-v1.05" ]; then
+            flutter build appbundle --release --build-name=1.05 --build-number=26
+          elif [ "$GITHUB_REF_NAME" = "tamga-player-v1.04" ]; then
             flutter build appbundle --release --build-name=1.04 --build-number=25
           elif [ "$GITHUB_REF_NAME" = "tamga-player-v1.03" ]; then
             flutter build appbundle --release --build-name=1.03 --build-number=24
@@ -183,7 +189,7 @@ jobs:
               exit 1
             fi
           }
-          if [ "$GITHUB_REF_NAME" = "tamga-player-v1.04" ] || [ "$GITHUB_REF_NAME" = "tamga-player-v1.03" ] || [ "$GITHUB_REF_NAME" = "tamga-player-v1.02" ]; then
+          if [ "$GITHUB_REF_NAME" = "tamga-player-v1.05" ] || [ "$GITHUB_REF_NAME" = "tamga-play-v1.05" ] || [ "$GITHUB_REF_NAME" = "tamga-player-v1.04" ] || [ "$GITHUB_REF_NAME" = "tamga-player-v1.03" ] || [ "$GITHUB_REF_NAME" = "tamga-player-v1.02" ]; then
             APP_LABEL="Tamga Player"
           else
             APP_LABEL="Tamga Play"
@@ -198,6 +204,10 @@ jobs:
             require_line "versionCode='14'" diagnostics/badging.txt
             require_line "versionName='1.3.0'" diagnostics/badging.txt
             APK_NAME=Tamga-Play-V1.3.apk
+          elif [ "$GITHUB_REF_NAME" = "tamga-player-v1.05" ] || [ "$GITHUB_REF_NAME" = "tamga-play-v1.05" ]; then
+            require_line "versionCode='26'" diagnostics/badging.txt
+            require_line "versionName='1.05'" diagnostics/badging.txt
+            APK_NAME=Tamga-Player-V1.05.apk
           elif [ "$GITHUB_REF_NAME" = "tamga-player-v1.04" ]; then
             require_line "versionCode='25'" diagnostics/badging.txt
             require_line "versionName='1.04'" diagnostics/badging.txt
@@ -304,7 +314,7 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ github.ref_name == 'tamga-player-v1.04' && 'Tamga-Player-V1.04-APK' || (github.ref_name == 'tamga-player-v1.03' && 'Tamga-Player-V1.03-APK' || (github.ref_name == 'tamga-player-v1.02' && 'Tamga-Player-V1.02-APK' || (github.ref_name == 'tamga-play-v1.3' && 'Tamga-Play-V1.3-APK' || (github.ref_name == 'tamga-play-v1.01' && 'Tamga-Play-V1.01-APK' || (github.ref_name == 'tamga-play-v2-0' && 'Tamga-Play-V2.0-APK' || 'Tamga-Play-V1.5.2-APK'))))) }}
+          name: ${{ (github.ref_name == 'tamga-player-v1.05' || github.ref_name == 'tamga-play-v1.05') && 'Tamga-Player-V1.05-APK' || (github.ref_name == 'tamga-player-v1.04' && 'Tamga-Player-V1.04-APK' || (github.ref_name == 'tamga-player-v1.03' && 'Tamga-Player-V1.03-APK' || (github.ref_name == 'tamga-player-v1.02' && 'Tamga-Player-V1.02-APK' || (github.ref_name == 'tamga-play-v1.3' && 'Tamga-Play-V1.3-APK' || (github.ref_name == 'tamga-play-v1.01' && 'Tamga-Play-V1.01-APK' || (github.ref_name == 'tamga-play-v2-0' && 'Tamga-Play-V2.0-APK' || 'Tamga-Play-V1.5.2-APK')))))) }}
           path: release/Tamga-Play*-V*.apk
           if-no-files-found: error
           retention-days: 30
@@ -351,5 +361,30 @@ jobs:
             gh release create v1.02 "$APK_FILE" \
               --target "$GITHUB_SHA" \
               --title "Tamga Player V1.02" \
+              --notes "$NOTES"
+          fi
+
+      - name: Publish GitHub Release v1.05
+        if: github.ref_name == 'tamga-player-v1.05' || github.ref_name == 'tamga-play-v1.05'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          APK_FILE="release/Tamga-Player-V1.05.apk"
+          test -f "$APK_FILE"
+          NOTES="Tamga Player V1.05 (versionCode 26)
+
+          Yenilikler ve Duzeltmeler:
+          - Android TV'de ultrawide filmlerde kontrol bari kapandiktan sonra altta kalan goruntu kalintisi native tam ekran LetterboxContainerView (PlatformVideoView) ve katman temizleme senkronizasyonuyla giderildi.
+          - Filmler ve Diziler bolumlerinde 'Son izlenenler' ile 'Izlemeye devam et' tek bir birlesik 'Izlemeye devam et' mimarisinde birlestirildi (Xtream ve M3U icin tutarli history + progress + watched_episodes destegi, bolum ilerleme gostergesi ve silme/temizleme).
+          - M3U dizilerde ilk acilista gecmis kaydi ve sonraki bolum anahtar tutarliligi (series_key) duzeltildi."
+          if gh release view v1.05 >/dev/null 2>&1; then
+            gh release edit v1.05 --title "Tamga Player V1.05" --notes "$NOTES"
+            gh release upload v1.05 "$APK_FILE" --clobber
+          else
+            gh release create v1.05 "$APK_FILE" \
+              --target "$GITHUB_SHA" \
+              --title "Tamga Player V1.05" \
               --notes "$NOTES"
           fi

@@ -2267,15 +2267,30 @@ not a cue
         isFalse);
   });
 
-  test('app version constants match V1.04 release', () {
-    expect(kTamgaVersionName, '1.04');
-    expect(kTamgaVersionCode, 25);
+  test('app version constants match V1.05 release', () {
+    expect(kTamgaVersionName, '1.05');
+    expect(kTamgaVersionCode, 26);
   });
 
-  testWidgets('PlayerPage mounts black backdrop and clears overlay cleanly on hide',
+  testWidgets('PlayerPage waits for TV video init, records history, and clears overlay cleanly on hide',
       (tester) async {
     final db = AppDb.openAt(':memory:');
     addTearDown(db.dispose);
+    final repo = ContentRepo(db);
+    final server = repo.saveServer(const Server(
+      id: 0,
+      name: 'Test',
+      type: SourceType.m3uUrl,
+      url: 'https://example.test/list.m3u',
+    ));
+    final writer = CatalogWriter(db, server.id);
+    final catId = writer.category(Section.movie, 'movies', 'TR Film', index: 0);
+    writer.item(Section.movie, catId, 'm1', 'Ultrawide Film',
+        url: 'https://example.test/v.mp4');
+    writer.dispose();
+    final movie =
+        repo.page(ListSpec(server.id, Section.movie, ListKind.category, catId), 0, 1).single;
+
     final previousPlatform = video_platform.VideoPlayerPlatform.instance;
     final platform = _SeekTestVideoPlayerPlatform()
       ..duration = const Duration(seconds: 120);
@@ -2286,18 +2301,28 @@ not a cue
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     const channel = MethodChannel('com.tamga.play/media3_playback');
-    messenger.setMockMethodCallHandler(channel, (call) async => 120000);
+    final calls = <String>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call.method);
+      if (call.method == 'setDisplayAspectMode') return null;
+      return 120000;
+    });
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
 
     await tester.pumpWidget(ProviderScope(
       overrides: [
-        repoProvider.overrideWithValue(ContentRepo(db)),
+        repoProvider.overrideWithValue(repo),
         settingsProvider.overrideWithValue(SettingsStore(db)),
       ],
-      child: const MaterialApp(
+      child: MaterialApp(
         home: PlayerPage(
           queue: ListQueue([
-            PlayEntry(title: 'Ultrawide Film', url: 'https://example.test/v.mp4'),
+            PlayEntry(
+              title: movie.name,
+              url: 'https://example.test/v.mp4',
+              item: movie,
+              progressKey: progressKeyFor(movie),
+            ),
           ]),
           index: 0,
           debugEngine: PlaybackEngine.media3,
@@ -2305,10 +2330,21 @@ not a cue
         ),
       ),
     ));
+    // First frame before Media3 initializes + 2 post-frame callbacks: overlay must stay hidden on TV.
+    await tester.pump();
+    expect(find.byKey(const Key('player-black-backdrop')), findsOneWidget);
+    expect(find.byIcon(Icons.info_outline), findsNothing);
+
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('player-black-backdrop')), findsOneWidget);
     expect(find.byIcon(Icons.info_outline), findsOneWidget);
+    expect(calls, contains('setDisplayAspectMode'));
+    expect(
+      repo.page(ListSpec(server.id, Section.movie, ListKind.continueWatching), 0, 10)
+          .map((e) => e.extId),
+      ['m1'],
+    );
 
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
@@ -2316,6 +2352,71 @@ not a cue
     expect(find.byKey(const Key('player-black-backdrop')), findsOneWidget);
     expect(find.byIcon(Icons.info_outline), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  test('Unified continueWatching covers movies, Xtream series, and M3U series with cleanup', () {
+    final db = AppDb.openAt(':memory:');
+    try {
+      final repo = ContentRepo(db);
+      final server = repo.saveServer(const Server(
+        id: 0,
+        name: 'Unified',
+        type: SourceType.m3uUrl,
+        url: 'https://example.test/list.m3u',
+      ));
+      final w = CatalogWriter(db, server.id);
+      final movieCat = w.category(Section.movie, 'mc', 'TR Film', index: 0);
+      final seriesCat = w.category(Section.series, 'sc', 'TR Dizi', index: 0);
+      w.item(Section.movie, movieCat, 'mov1', 'Film Bir', url: 'https://example.test/m1.mp4');
+      w.item(Section.series, seriesCat, 'xt1', 'Xtream Dizi'); // no url -> ungrouped card
+      w.item(Section.series, seriesCat, 'ep1', 'Dizi M S01E01', url: 'https://example.test/e1.mp4');
+      w.item(Section.series, seriesCat, 'ep2', 'Dizi M S01E02', url: 'https://example.test/e2.mp4');
+      w.dispose();
+
+      final movie = repo.page(ListSpec(server.id, Section.movie, ListKind.category, movieCat), 0, 5).single;
+      final seriesCards = repo.page(ListSpec(server.id, Section.series, ListKind.category, seriesCat), 0, 10);
+      final xtSeries = seriesCards.firstWhere((e) => e.extId == 'xt1');
+      final m3uRep = seriesCards.firstWhere((e) => e.extId == 'ep1');
+      final m3uEp2 = repo.seriesEpisodes(m3uRep)[1];
+
+      // History alone puts movies and series into continueWatching immediately.
+      repo.addHistory(movie);
+      repo.addHistory(xtSeries, epTitle: 'S1 B1');
+      repo.addHistory(m3uEp2, epTitle: 'S1 B2');
+
+      final movieCW = repo.page(ListSpec(server.id, Section.movie, ListKind.continueWatching), 0, 10);
+      expect(movieCW.map((e) => e.extId), ['mov1']);
+
+      final seriesCW = repo.page(ListSpec(server.id, Section.series, ListKind.continueWatching), 0, 10);
+      expect(seriesCW.map((e) => e.extId).toSet(), {'xt1', 'ep1'});
+
+      // Progress across Xtream episode key & M3U sibling episode resolves via itemProgress.
+      repo.saveProgress('${server.id}|series|xt1|9001', 12000, 100000);
+      repo.saveProgress('${server.id}|series|ep2', 25000, 100000);
+      expect(repo.itemProgress(xtSeries)?.pos, 12000);
+      expect(repo.itemProgress(m3uRep)?.pos, 25000);
+
+      // nextEpisode matches legacy 'categoryId:seriesKey' entries too.
+      final sKey = repo.seriesKey(m3uRep.id)!;
+      repo.markEpisodeWatched(server.id, '${m3uRep.categoryId}:$sKey', m3uRep.extId);
+      expect(repo.nextEpisode(m3uRep)?.item.extId, 'ep2');
+
+      // removeFromList clears history, progress, and watched_episodes cleanly.
+      repo.removeFromList(ListKind.continueWatching, [m3uRep]);
+      expect(
+        repo.page(ListSpec(server.id, Section.series, ListKind.continueWatching), 0, 10)
+            .map((e) => e.extId),
+        ['xt1'],
+      );
+      expect(repo.itemProgress(m3uRep), isNull);
+
+      // clearList empties remaining section items across all tables.
+      repo.clearList(ListSpec(server.id, Section.series, ListKind.continueWatching));
+      expect(repo.count(ListSpec(server.id, Section.series, ListKind.continueWatching)), 0);
+      expect(repo.itemProgress(xtSeries), isNull);
+    } finally {
+      db.dispose();
+    }
   });
 
 }

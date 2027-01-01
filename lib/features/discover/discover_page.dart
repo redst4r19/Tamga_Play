@@ -174,7 +174,7 @@ class _DiscoverPageState extends State<DiscoverPage> {
       for (final e in c.entries) {
         final item = e.item;
         if (!_progressCache.containsKey(item.id)) {
-          final pr = repo.progress(progressKeyFor(item));
+          final pr = repo.itemProgress(item);
           _progressCache[item.id] = (pr != null && pr.dur > 0 && pr.pos > 0)
               ? (pr.pos / pr.dur).clamp(0.0, 1.0).toDouble()
               : null;

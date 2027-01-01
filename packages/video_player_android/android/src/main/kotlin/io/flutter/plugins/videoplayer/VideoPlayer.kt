@@ -70,6 +70,10 @@ constructor(
       }
 
   @Volatile private var videoDecoderName: String? = null
+  @Volatile
+  var displayAspectMode: String = "fit"
+    private set
+  private var displayAspectListener: ((String) -> Unit)? = null
   @Volatile internal var throughputMeter = ThroughputMeter(android.os.SystemClock.elapsedRealtime())
   private val decoderListener =
       object : AnalyticsListener {
@@ -98,6 +102,18 @@ constructor(
 
   fun setDisposeHandler(handler: (() -> Unit)?) {
     disposeHandler = handler
+  }
+
+  fun setDisplayAspectMode(mode: String) {
+    displayAspectMode = mode
+    displayAspectListener?.invoke(mode)
+  }
+
+  internal fun setDisplayAspectListener(listener: ((String) -> Unit)?) {
+    displayAspectListener = listener
+    if (listener != null) {
+      listener.invoke(displayAspectMode)
+    }
   }
 
   protected abstract fun createExoPlayerEventListener(
@@ -528,6 +544,7 @@ constructor(
   open fun dispose() {
     isDisposed = true
     mainHandler.removeCallbacksAndMessages(null)
+    displayAspectListener = null
     disposeHandler?.invoke()
     exoPlayer.removeListener(subtitleListener)
     exoPlayerEventListener?.dispose()

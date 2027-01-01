@@ -48,6 +48,6 @@ internal class PlatformVideoViewFactory
     val player = videoPlayerProvider.getVideoPlayer(playerId)
     val exoPlayer = player.exoPlayer
 
-    return PlatformVideoView(context, exoPlayer)
+    return PlatformVideoView(context, exoPlayer, player)
   }
 }

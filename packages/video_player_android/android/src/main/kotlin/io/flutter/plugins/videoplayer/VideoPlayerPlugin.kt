@@ -227,7 +227,9 @@ class VideoPlayerPlugin
   }
 
   private fun handlePlaybackMethodCall(call: MethodCall, result: MethodChannel.Result) {
-    if (call.method != "getSeekableDuration" && call.method != "getVideoDiagnostics") {
+    if (call.method != "getSeekableDuration" &&
+        call.method != "getVideoDiagnostics" &&
+        call.method != "setDisplayAspectMode") {
       result.notImplemented()
       return
     }
@@ -237,10 +239,14 @@ class VideoPlayerPlugin
       result.error("unknown_video_player", "Media3 player is no longer available", null)
       return
     }
-    if (call.method == "getVideoDiagnostics") {
-      result.success(player.getVideoDiagnostics())
-    } else {
-      result.success(player.getSeekableDuration())
+    when (call.method) {
+      "getVideoDiagnostics" -> result.success(player.getVideoDiagnostics())
+      "setDisplayAspectMode" -> {
+        val mode = call.argument<String>("mode") ?: "fit"
+        player.setDisplayAspectMode(mode)
+        result.success(null)
+      }
+      else -> result.success(player.getSeekableDuration())
     }
   }
 

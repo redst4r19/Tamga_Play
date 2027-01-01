@@ -44,7 +44,7 @@ class _State extends ConsumerState<DetailPage> {
     if (!_xtream) {
       if (_isSeries) {
         final siblings = repo.seriesEpisodes(item);
-        if (siblings.length > 1) {
+        if (siblings.isNotEmpty) {
           episodes = [for (final e in siblings) Episode(
             extId: e.extId,
             season: repo.episodeSeason(e.id),
@@ -53,19 +53,16 @@ class _State extends ConsumerState<DetailPage> {
             ext: e.ext ?? 'mp4',
           )];
           season = episodes.first.season;
-          entries = [for (final e in siblings) PlayEntry.fromItem(widget.server, e)];
           final localSeriesKey = repo.seriesKey(item.id);
-          if (localSeriesKey != null) {
-            entries = [
-              for (final e in siblings)
-                PlayEntry.fromItem(
-                  widget.server,
-                  e,
-                  seriesKey: '${item.categoryId}:$localSeriesKey',
-                  episodeId: e.extId,
-                ),
-            ];
-          }
+          entries = [
+            for (final e in siblings)
+              PlayEntry.fromItem(
+                widget.server,
+                e,
+                seriesKey: localSeriesKey,
+                episodeId: localSeriesKey == null ? null : e.extId,
+              ),
+          ];
         }
       }
       if (mounted) setState(() => loading = false);
