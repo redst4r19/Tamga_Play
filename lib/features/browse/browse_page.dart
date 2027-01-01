@@ -101,6 +101,7 @@ class _State extends ConsumerState<BrowsePage> {
   int? _previewIndex;
   String? _previewError;
   media3.VideoPlayerController? _previewController;
+  final GlobalKey _previewPlayerKey = GlobalKey();
   int _previewGeneration = 0;
   final ScrollController _contentScroll = ScrollController(keepScrollOffset: false);
   String? _rememberedFocusExtId;
@@ -377,7 +378,10 @@ class _State extends ConsumerState<BrowsePage> {
           aspectRatio: controller.value.aspectRatio > 0
               ? controller.value.aspectRatio
               : 16 / 9,
-          child: media3.VideoPlayer(controller),
+          child: KeyedSubtree(
+            key: _previewPlayerKey,
+            child: media3.VideoPlayer(controller),
+          ),
         ),
       ),
     );

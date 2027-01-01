@@ -335,4 +335,43 @@ void main() {
       db.dispose();
     }
   });
+
+  test('M3U series watched on episode 2+ remains in ListKind.history and removes cleanly', () {
+    final db = AppDb.openAt(':memory:');
+    try {
+      final repo = ContentRepository(db);
+      final serverId = repo.saveServer(
+        name: 'Test',
+        type: SourceType.m3u,
+        url: 'http://example.com/list.m3u',
+      );
+      final w = CatalogWriter(db, serverId);
+      final catId = w.category(Section.series, 'TR Dizi', 'TR Dizi', index: 0);
+      w.item(Section.series, catId, 'ep1', 'Dizi A S01E01', url: 'http://example.com/1.mp4');
+      w.item(Section.series, catId, 'ep2', 'Dizi A S01E02', url: 'http://example.com/2.mp4');
+      w.item(Section.series, catId, 'ep3', 'Dizi A S01E03', url: 'http://example.com/3.mp4');
+      w.dispose();
+
+      final catRows = repo.page(ListSpec(serverId, Section.series, ListKind.category, catId), 0, 10);
+      expect(catRows.length, 1); // Grouped representative item (ep1)
+      final rep = catRows.first;
+      final episodes = repo.seriesEpisodes(rep);
+      expect(episodes.length, 3);
+
+      // Watch episode 2 (not representative ep1!)
+      repo.addHistory(episodes[1], epTitle: 'S1 B2');
+
+      final historySpec = ListSpec(serverId, Section.series, ListKind.history);
+      expect(repo.count(historySpec), 1);
+      final historyRows = repo.page(historySpec, 0, 10);
+      expect(historyRows.length, 1);
+      expect(historyRows.first.id, rep.id);
+
+      // Removing representative item from history also clears sibling episode history.
+      repo.removeFromList(ListKind.history, [rep]);
+      expect(repo.count(historySpec), 0);
+    } finally {
+      db.dispose();
+    }
+  });
 }

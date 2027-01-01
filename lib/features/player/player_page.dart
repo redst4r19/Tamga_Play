@@ -1225,6 +1225,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
         child: Stack(
           fit: StackFit.expand,
           children: [
+            const Positioned.fill(child: ColoredBox(color: Colors.black)),
             Center(
               child: LayoutBuilder(
                 builder: (context, constraints) {
@@ -1356,6 +1357,7 @@ class _State extends ConsumerState<PlayerPage> with WidgetsBindingObserver {
               fit: StackFit.expand,
               clipBehavior: Clip.hardEdge,
               children: [
+                const Positioned.fill(child: ColoredBox(color: Colors.black)),
                 Positioned.fill(child: RepaintBoundary(child: _video())),
                 if (entry.live) _liveThemeTopLogo(),
                 if (buffering) const Center(child: CircularProgressIndicator()),

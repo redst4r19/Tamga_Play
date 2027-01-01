@@ -430,12 +430,18 @@ class ContentRepo {
           cap: 1 << 30,
         );
       case ListKind.history:
+        final matchHistory =
+            'h.profile_id=$pid AND h.server_id=i.server_id AND h.section=i.section '
+            'AND (h.ext_id=i.ext_id '
+            "OR (i.section='series' AND i.series_key IS NOT NULL AND EXISTS ("
+            'SELECT 1 FROM items j WHERE j.server_id=i.server_id AND j.category_id=i.category_id '
+            'AND j.series_key=i.series_key AND j.ext_id=h.ext_id)))';
         return (
-          from: 'FROM history h JOIN items i ON i.server_id=h.server_id AND i.section=h.section '
-              'AND i.ext_id=h.ext_id JOIN v_categories c ON c.id=i.category_id AND $vis '
-              'WHERE h.profile_id=? AND h.server_id=? AND h.section=?',
-          order: 'h.watched_ts DESC',
-          args: [pid, ...base],
+          from: 'FROM items i JOIN v_categories c ON c.id=i.category_id AND $vis '
+              'WHERE i.server_id=? AND i.section=? '
+              'AND EXISTS (SELECT 1 FROM history h WHERE $matchHistory)',
+          order: '(SELECT MAX(h.watched_ts) FROM history h WHERE $matchHistory) DESC',
+          args: base,
           cap: historyLimit,
         );
     }
@@ -514,6 +520,16 @@ class ContentRepo {
     db.execute('BEGIN');
     for (final i in items) {
       st.execute([pid, i.serverId, i.section.name, i.extId]);
+      if (kind == ListKind.history && i.section == Section.series) {
+        final sKey = seriesKey(i.id);
+        if (sKey != null) {
+          db.execute(
+            'DELETE FROM history WHERE profile_id=? AND server_id=? AND section=? '
+            'AND ext_id IN (SELECT ext_id FROM items WHERE server_id=? AND category_id=? AND series_key=?)',
+            [pid, i.serverId, i.section.name, i.serverId, i.categoryId, sKey],
+          );
+        }
+      }
     }
     db.execute('COMMIT');
     st.dispose();

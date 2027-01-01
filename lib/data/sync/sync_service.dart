@@ -79,10 +79,14 @@ Future<SyncResult> _syncWorker(_Args a) async {
 Future<String?> _m3u(Server s, CatalogWriter w) async {
   final parser = M3uParser();
   final added = w.stamp ~/ 1000;
+  final catByNorm = <String, int>{};
   await for (final e in parser.parse(utf8Lines(openM3uBytes(s)))) {
     final sec = M3uParser.classify(e);
-    final group = e.group.isEmpty ? 'Diğer' : e.group;
-    final cat = w.category(sec, group, group, icon: e.groupLogo);
+    final trimmed = e.group.trim();
+    final group = trimmed.isEmpty ? 'Diğer' : trimmed;
+    final normKey = '${sec.name}|${fold(group)}';
+    final cat = catByNorm[normKey] ??=
+        w.category(sec, group, group, icon: e.groupLogo);
     w.item(sec, cat, fnv1a(e.url), e.name,
         logo: e.logo, url: e.url, epgId: e.tvgId, added: added,
         httpHeaders: e.httpHeaders);
@@ -93,8 +97,19 @@ Future<String?> _m3u(Server s, CatalogWriter w) async {
 Future<void> _xtreamSection(XtreamClient x, CatalogWriter w, Section sec, bool low) async {
   final cats = await x.categories(sec);
   final ids = <String, int>{};
+  final byNormName = <String, int>{};
   for (var i = 0; i < cats.length; i++) {
-    ids[cats[i].id] = w.category(sec, cats[i].id, cats[i].name, index: i);
+    final trimmed = cats[i].name.trim();
+    final name = trimmed.isEmpty ? 'Diğer' : trimmed;
+    final norm = fold(name);
+    final existing = byNormName[norm];
+    if (existing != null) {
+      ids[cats[i].id] = existing;
+    } else {
+      final dbId = w.category(sec, cats[i].id, name, index: i);
+      byNormName[norm] = dbId;
+      ids[cats[i].id] = dbId;
+    }
   }
   final regular = ids.keys.toList();
 
